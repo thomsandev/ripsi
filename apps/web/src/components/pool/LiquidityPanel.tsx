@@ -5,8 +5,11 @@ import {
   buildBuyIx,
   buildDepositIx,
   buildDepositTx,
+  buildIdempotentAtaIx,
   buildSellIx,
   buildWithdrawTx,
+  buildWrapSolIxs,
+  NATIVE_MINT,
   quoteDepositFromSide,
   quoteWithdraw,
   quoteZapSingleSide,
@@ -213,7 +216,27 @@ export function LiquidityPanel({
           maxBaseIn: (z.depositBase * bpsFactor) / 10_000n,
           maxQuoteIn: (z.depositQuote * bpsFactor) / 10_000n,
         });
-        const tx = new Transaction().add(swapIx, depositIx);
+        const tx = new Transaction();
+        tx.add(buildIdempotentAtaIx(wallet.publicKey, wallet.publicKey, onChainPool.baseMint).ix);
+        tx.add(buildIdempotentAtaIx(wallet.publicKey, wallet.publicKey, onChainPool.lpMint).ix);
+        tx.add(
+          buildIdempotentAtaIx(
+            wallet.publicKey,
+            onChainCfg.protocolFeeRecipient,
+            onChainPool.quoteMint,
+          ).ix,
+        );
+        tx.add(
+          buildIdempotentAtaIx(wallet.publicKey, onChainPool.creator, onChainPool.quoteMint).ix,
+        );
+        if (depositSide === 'quote' && onChainPool.quoteMint.equals(NATIVE_MINT)) {
+          const totalQuoteMax =
+            (z.swapIn * bpsFactor) / 10_000n + (z.depositQuote * bpsFactor) / 10_000n;
+          tx.add(...buildWrapSolIxs(wallet.publicKey, totalQuoteMax).instructions);
+        } else {
+          tx.add(buildIdempotentAtaIx(wallet.publicKey, wallet.publicKey, onChainPool.quoteMint).ix);
+        }
+        tx.add(swapIx, depositIx);
         const sig = await sendAndConfirmWalletTx(connection, wallet, tx);
         pushToast({
           tone: 'success',

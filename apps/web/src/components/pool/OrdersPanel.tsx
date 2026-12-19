@@ -5,7 +5,10 @@ import { PublicKey, Transaction } from '@solana/web3.js';
 import {
   buildCloseDcaPlanTx,
   buildCreateDcaPlanIx,
+  buildIdempotentAtaIx,
   buildLadderPreset,
+  buildWrapSolIxs,
+  NATIVE_MINT,
   normalizeLimitFraction,
   type LadderPresetId,
   type LimitOrderDto,
@@ -145,6 +148,12 @@ export function OrdersPanel({
       const quoteMintPk = new PublicKey(pool.quoteMint);
 
       const tx = new Transaction();
+      const inputMintPk = activeSide === 'buy' ? quoteMintPk : baseMintPk;
+      if (inputMintPk.equals(NATIVE_MINT)) {
+        tx.add(...buildWrapSolIxs(wallet.publicKey, parsedBudget).instructions);
+      } else {
+        tx.add(buildIdempotentAtaIx(wallet.publicKey, wallet.publicKey, inputMintPk).ix);
+      }
 
       if (mode === 'limit') {
         const ix = buildCreateDcaPlanIx({
