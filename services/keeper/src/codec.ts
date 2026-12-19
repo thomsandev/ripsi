@@ -1,4 +1,4 @@
-import { ACCOUNT_CODERS } from '@juice-clone/sdk';
+import { ACCOUNT_CODERS } from '@ripsi/sdk';
 import type { PublicKey } from '@solana/web3.js';
 import type {
   DecodedAmmGlobalConfig,

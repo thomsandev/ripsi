@@ -12,7 +12,7 @@ import type {
   LockDetailResponseDto,
   LocksResponseDto,
   StakePositionsResponseDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { getIndexerState, initSchema, openDatabase } from './db.js';
 import { StreamEventBus } from './events.js';
 import { Indexer } from './indexer.js';

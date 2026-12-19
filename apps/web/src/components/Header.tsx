@@ -111,7 +111,7 @@ export function Header({ streamLive }: { streamLive: boolean }) {
                 strokeLinecap="round"
               />
             </svg>
-            <span className="text-sm font-extrabold tracking-tight">JUICE</span>
+            <span className="text-sm font-extrabold tracking-tight">RIPSI</span>
           </NavLink>
 
           <div className="hidden sm:flex items-center gap-1.5 border-l border-[var(--line)] pl-3 text-xs">

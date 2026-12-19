@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { PublicKey } from '@solana/web3.js';
 import { getMint } from '@solana/spl-token';
-import { NATIVE_MINT } from '@juice-clone/sdk';
+import { NATIVE_MINT } from '@ripsi/sdk';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import type {
   BandPoolResponseDto,
@@ -12,7 +12,7 @@ import type {
   OhlcCandleDto,
   PoolDto,
   TradeDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import {
   getBandPool,
   getBandVolatility,

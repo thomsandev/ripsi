@@ -1,5 +1,5 @@
 {
-  "name": "@juice-clone/sdk",
+  "name": "@ripsi/sdk",
   "version": "0.1.0",
   "private": true,
   "type": "module",

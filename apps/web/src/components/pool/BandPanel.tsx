@@ -11,7 +11,7 @@ import {
   type BandPositionDto,
   type BandValidationConfig,
   type PoolDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { getBandConfig, getBandPositions } from '../../lib/api';
 import { fetchOnChainBandConfig, sendAndConfirmWalletTx } from '../../lib/chain';
 import { formatUnits, parseUnits, shortenAddress } from '../../lib/format';

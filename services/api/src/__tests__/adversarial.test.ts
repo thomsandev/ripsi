@@ -24,7 +24,7 @@ import {
   deriveStakePoolPda,
   deriveStakeVaultPda,
   deriveUserStakePda,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { openDatabase } from '../db.js';
 import { StreamEventBus } from '../events.js';
 import type {

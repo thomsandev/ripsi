@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { OhlcCandleDto } from '@juice-clone/sdk';
+import type { OhlcCandleDto } from '@ripsi/sdk';
 import { formatPrice, formatSol } from '../lib/format';
 
 export type Timeframe = '1m' | '5m' | '15m' | '1h' | '4h' | '1d';

@@ -8,7 +8,7 @@ import {
   type DcaPlanDto,
   type DcaValidationConfig,
   type PoolDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { getDcaPlans } from '../../lib/api';
 import { fetchOnChainDcaConfig, sendAndConfirmWalletTx } from '../../lib/chain';
 import { formatDurationSecs, formatPrice, formatUnits, parseUnits, shortenAddress } from '../../lib/format';

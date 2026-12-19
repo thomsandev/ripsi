@@ -19,7 +19,7 @@ import type {
   StatsDto,
   StreamEventType,
   TradesResponseDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { API_URL } from './config';
 
 export class ApiError extends Error {

@@ -1,13 +1,13 @@
 {
-  "name": "juice-clone",
+  "name": "ripsi",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev:api": "pnpm --filter @juice-clone/api dev",
-    "dev:web": "pnpm --filter @juice-clone/web dev",
-    "dev:keeper": "pnpm --filter @juice-clone/keeper dev",
-    "build": "pnpm --filter @juice-clone/sdk build && pnpm --filter @juice-clone/api build && pnpm --filter @juice-clone/keeper build && pnpm --filter @juice-clone/web build",
-    "test": "pnpm --filter @juice-clone/sdk test && pnpm --filter @juice-clone/api test",
+    "dev:api": "pnpm --filter @ripsi/api dev",
+    "dev:web": "pnpm --filter @ripsi/web dev",
+    "dev:keeper": "pnpm --filter @ripsi/keeper dev",
+    "build": "pnpm --filter @ripsi/sdk build && pnpm --filter @ripsi/api build && pnpm --filter @ripsi/keeper build && pnpm --filter @ripsi/web build",
+    "test": "pnpm --filter @ripsi/sdk test && pnpm --filter @ripsi/api test",
     "anchor:build": "anchor build",
     "anchor:test": "anchor test"
   },

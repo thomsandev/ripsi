@@ -56,7 +56,7 @@ importers:
 
   apps/web:
     dependencies:
-      '@juice-clone/sdk':
+      '@ripsi/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@solana/spl-token':
@@ -142,7 +142,7 @@ importers:
       '@fastify/cors':
         specifier: ^10.0.0
         version: 10.1.0
-      '@juice-clone/sdk':
+      '@ripsi/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@solana/web3.js':
@@ -167,7 +167,7 @@ importers:
 
   services/keeper:
     dependencies:
-      '@juice-clone/sdk':
+      '@ripsi/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
       '@solana/web3.js':

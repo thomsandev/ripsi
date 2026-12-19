@@ -1,5 +1,5 @@
 {
-  "name": "@juice-clone/keeper",
+  "name": "@ripsi/keeper",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@juice-clone/sdk": "workspace:*",
+    "@ripsi/sdk": "workspace:*",
     "@solana/web3.js": "^1.95.0"
   },
   "devDependencies": {

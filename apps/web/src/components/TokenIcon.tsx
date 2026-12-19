@@ -35,7 +35,7 @@ export function TokenIcon({
   mint?: string;
   size?: number;
 }) {
-  const seed = mint || symbol || 'JUICE';
+  const seed = mint || symbol || 'RIPSI';
   const { from, to, angle } = addressGradient(seed);
   const label = (symbol || '?').replace(/[^a-zA-Z0-9]/g, '').slice(0, 2).toUpperCase() || '??';
 

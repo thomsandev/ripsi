@@ -10,7 +10,7 @@ import {
   MAX_FEE_LAMPORTS,
   type LockConfigDto,
   type LockDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { Plus, X } from 'lucide-react';
 import { getLockConfig, getOwnerLocks, getRecentLocks } from '../lib/api';
 import {

@@ -19,7 +19,7 @@ import {
   deriveDcaPlanPda,
   deriveLpMintPda,
   derivePoolPda,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { type Connection, Keypair, PublicKey } from '@solana/web3.js';
 import { describe, expect, it, vi } from 'vitest';
 import { loadKeeperKeypair, runKeeperCycle } from '../index.js';

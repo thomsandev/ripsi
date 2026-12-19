@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { PublicKey } from '@solana/web3.js';
-import { buildLockTx, LOCK_TIERS, MAX_FEE_LAMPORTS, type PoolDto } from '@juice-clone/sdk';
+import { buildLockTx, LOCK_TIERS, MAX_FEE_LAMPORTS, type PoolDto } from '@ripsi/sdk';
 import { getLockConfig } from '../../lib/api';
 import { fetchOnChainLockConfig, sendAndConfirmWalletTx } from '../../lib/chain';
 import { formatDurationSecs, formatUnits, parseUnits } from '../../lib/format';

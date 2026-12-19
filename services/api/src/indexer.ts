@@ -9,7 +9,7 @@ import {
   deriveDcaPlanPda,
   deriveLpMintPda,
   type TradeDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { getIndexerJson, getIndexerState, setIndexerJson, setIndexerState } from './db.js';
 import { StreamEventBus } from './events.js';
 import {

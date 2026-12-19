@@ -10,7 +10,7 @@ import {
   deriveDcaInputEscrowPda,
   quoteBuyExactQuoteIn,
   quoteSell,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import type { Connection, Keypair, PublicKey, Transaction } from '@solana/web3.js';
 import {
   decodeAmmGlobalConfig,

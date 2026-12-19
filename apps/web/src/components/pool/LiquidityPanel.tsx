@@ -7,7 +7,7 @@ import {
   quoteDepositFromSide,
   quoteWithdraw,
   type PoolDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { fetchAmmConfigAndPool, isWsolMint, sendAndConfirmWalletTx } from '../../lib/chain';
 import { formatUnits, parseUnits } from '../../lib/format';
 import { useToast } from '../../context/ToastContext';

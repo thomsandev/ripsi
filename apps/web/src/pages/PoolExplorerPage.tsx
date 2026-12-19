@@ -10,7 +10,7 @@ import {
   Star,
   X,
 } from 'lucide-react';
-import type { PoolDto, StatsDto } from '@juice-clone/sdk';
+import type { PoolDto, StatsDto } from '@ripsi/sdk';
 import { getPools, getStats } from '../lib/api';
 import {
   formatAgeHours,
@@ -28,7 +28,7 @@ import { Sparkline } from '../components/Sparkline';
 import { PoolTableSkeleton } from '../components/Skeleton';
 import { EmptyState } from '../components/EmptyState';
 
-const WATCHLIST_KEY = 'juice-clone-watchlist-v1';
+const WATCHLIST_KEY = 'ripsi-watchlist-v1';
 
 type SortKey = 'liquidity' | 'volume' | 'apr' | 'txns' | 'age' | 'squeeze';
 

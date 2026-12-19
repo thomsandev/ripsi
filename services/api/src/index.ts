@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   });
 
   await app.listen({ port, host });
-  console.log(`@juice-clone/api listening on http://${host}:${port} (rpc=${rpcUrl})`);
+  console.log(`@ripsi/api listening on http://${host}:${port} (rpc=${rpcUrl})`);
 }
 
 const isEntrypoint =

@@ -22,7 +22,7 @@ import {
   type StatsDto,
   type TradeDto,
   type UserStakeDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { getIndexerJson, getIndexerState } from './db.js';
 
 export const NATIVE_MINT_STR = NATIVE_MINT.toBase58();

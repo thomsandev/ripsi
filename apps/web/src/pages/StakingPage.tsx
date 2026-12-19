@@ -10,7 +10,7 @@ import {
   computePendingStakingRewards,
   type StakePoolDto,
   type UserStakeDto,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { Wallet } from 'lucide-react';
 import { getStakePools, getStakePositions } from '../lib/api';
 import {

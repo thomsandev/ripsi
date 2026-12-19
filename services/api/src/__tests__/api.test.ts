@@ -24,7 +24,7 @@ import {
   deriveStakePoolPda,
   deriveStakeVaultPda,
   deriveUserStakePda,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { openDatabase } from '../db.js';
 import type {
   RpcClient,
@@ -116,7 +116,7 @@ function createMockRpcClient(fixture: MockFixture): RpcClient {
   };
 }
 
-describe('services/api (@juice-clone/api)', () => {
+describe('services/api (@ripsi/api)', () => {
   const cleanups: Array<() => Promise<void>> = [];
 
   afterEach(async () => {

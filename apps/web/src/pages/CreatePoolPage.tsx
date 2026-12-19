@@ -8,7 +8,7 @@ import {
   derivePoolPda,
   NATIVE_MINT,
   quoteCreatePool,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { Search, Wallet } from 'lucide-react';
 import { getPools, getStats } from '../lib/api';
 import { fetchWalletBalances, type WalletBalances } from '../lib/chain';

@@ -7,7 +7,7 @@ import {
   deriveUserStakePda,
   NATIVE_MINT,
   TOKEN_PROGRAM_ID,
-} from '@juice-clone/sdk';
+} from '@ripsi/sdk';
 import { Connection, PublicKey, Transaction } from '@solana/web3.js';
 import type { WalletContextState } from '@solana/wallet-adapter-react';
 

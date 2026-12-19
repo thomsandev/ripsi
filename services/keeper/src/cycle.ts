@@ -136,7 +136,7 @@ export async function startKeeper(options: StartKeeperOptions = {}): Promise<Kee
     options.keeper !== undefined ? options.keeper : loadKeeperKeypair(keypairPath, dryRun, logger);
   const connection = options.connection ?? new Connection(rpcUrl, 'confirmed');
 
-  logger.info('Starting juice-clone keeper', {
+  logger.info('Starting ripsi keeper', {
     rpcUrl,
     dryRun,
     intervalMs,

@@ -1,4 +1,4 @@
-import type { StreamEventDto, StreamEventType } from '@juice-clone/sdk';
+import type { StreamEventDto, StreamEventType } from '@ripsi/sdk';
 
 export type StreamListener = (event: StreamEventDto) => void;
 

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { bandPrices, type PoolDto, type SeriesPoint } from '@juice-clone/sdk';
+import { bandPrices, type PoolDto, type SeriesPoint } from '@ripsi/sdk';
 import { getPools, getPoolSeries } from '../lib/api';
 import { formatPct, formatSol, shortenAddress } from '../lib/format';
 import { SimChart, type SimPoint } from '../components/SimChart';
