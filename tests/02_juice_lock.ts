@@ -139,7 +139,8 @@ describe("juice_lock", () => {
         0,
         new BN(lockAmount.toString()),
         new BN(nonce.toString()),
-        new BN(feeLamports.toString())
+        new BN(feeLamports.toString()),
+        false
       )
       .accountsPartial({
         owner: owner.publicKey,
@@ -232,13 +233,14 @@ describe("juice_lock", () => {
     );
     const vault = deriveLockVault(lockProgram.programId, lockRecord);
 
-    // Tier 5 charges 2x fee premium
+    // Tier 5 charges 2x fee premium; confirmed_forever must be true
     await lockProgram.methods
       .lock(
         5,
         new BN(lockAmount.toString()),
         new BN(nonce.toString()),
-        new BN((feeLamports * 2n).toString())
+        new BN((feeLamports * 2n).toString()),
+        true
       )
       .accountsPartial({
         owner: owner.publicKey,
@@ -432,6 +434,7 @@ describe("juice_lock", () => {
       amount: new BN(amt1.toString()),
       nonce: new BN(nonce1.toString()),
       maxFeeLamports: new BN(5_000_000),
+      confirmedForever: false,
     });
     const lockRes1 = sendSvm(
       [

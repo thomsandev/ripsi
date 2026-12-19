@@ -10,6 +10,9 @@ import { CreatePoolPage } from './pages/CreatePoolPage';
 import { LocksPage } from './pages/LocksPage';
 import { StakingPage } from './pages/StakingPage';
 import { SimulatorPage } from './pages/SimulatorPage';
+import { BoostsPage } from './pages/BoostsPage';
+import { WalletHistoryPage } from './pages/WalletHistoryPage';
+import { DocsPage } from './pages/DocsPage';
 
 function AppShell() {
   const [streamLive, setStreamLive] = useState(false);
@@ -36,6 +39,9 @@ function AppShell() {
           <Route path="/create" element={<CreatePoolPage />} />
           <Route path="/locks" element={<LocksPage lastStreamTick={lastStreamTick} />} />
           <Route path="/staking" element={<StakingPage lastStreamTick={lastStreamTick} />} />
+          <Route path="/boosts" element={<BoostsPage lastStreamTick={lastStreamTick} />} />
+          <Route path="/history" element={<WalletHistoryPage lastStreamTick={lastStreamTick} />} />
+          <Route path="/docs" element={<DocsPage />} />
           <Route path="/simulator" element={<SimulatorPage />} />
           <Route path="/simulator/:id" element={<SimulatorPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

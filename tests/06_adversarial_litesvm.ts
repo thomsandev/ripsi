@@ -572,6 +572,7 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
                 amount: new BN(400_000_000),
                 nonce: new BN(1),
                 max_fee_lamports: new BN(5_000_000),
+                confirmed_forever: false,
               }),
             }),
           ],
@@ -604,6 +605,7 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
                 amount: new BN(400_000_000),
                 nonce: new BN(1),
                 max_fee_lamports: new BN(5_000_000),
+                confirmed_forever: false,
               }),
             }),
           ],
@@ -688,12 +690,46 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
                 amount: new BN(100_000_000),
                 nonce: new BN(2),
                 max_fee_lamports: new BN(5_000_000),
+                confirmed_forever: true,
               }),
             }),
           ],
           [owner]
         ),
         "lock_tier_5_requires_2x_fee"
+      );
+
+      // Tier 5 with confirmed_forever = false must fail with ForeverNotConfirmed (0x179a or similar)
+      assertTxFail(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: LOCK_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: lockCfg, isSigner: false, isWritable: false },
+                { pubkey: treasury.publicKey, isSigner: false, isWritable: true },
+                { pubkey: pool, isSigner: false, isWritable: false },
+                { pubkey: lpMint, isSigner: false, isWritable: false },
+                { pubkey: ownerLp, isSigner: false, isWritable: true },
+                { pubkey: rec5, isSigner: false, isWritable: true },
+                { pubkey: vault5, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: lockIxCoder.encode("lock", {
+                tier: 5,
+                amount: new BN(100_000_000),
+                nonce: new BN(2),
+                max_fee_lamports: new BN(10_000_000),
+                confirmed_forever: false,
+              }),
+            }),
+          ],
+          [owner]
+        ),
+        "lock_tier_5_forever_not_confirmed"
       );
 
       assertTxOk(
@@ -719,6 +755,7 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
                 amount: new BN(100_000_000),
                 nonce: new BN(2),
                 max_fee_lamports: new BN(10_000_000),
+                confirmed_forever: true,
               }),
             }),
           ],

@@ -37,6 +37,12 @@ pub mod juice_dca {
         let cfg = &mut ctx.accounts.dca_config;
         if cfg.admin != Pubkey::default() {
             require_keys_eq!(cfg.admin, ctx.accounts.admin.key(), DcaError::Unauthorized);
+            let fees_changed = keeper_fee_lamports != cfg.keeper_fee_lamports
+                || protocol_fee_bps != cfg.protocol_fee_bps;
+            require!(
+                !fees_changed || cfg.total_open_lamports == 0,
+                DcaError::PositionsOpenCannotChangeFee
+            );
         } else {
             cfg.admin = ctx.accounts.admin.key();
             cfg.total_open_lamports = 0;
@@ -1105,4 +1111,6 @@ pub enum DcaError {
     InsufficientFeeBudget,
     #[msg("Math overflow")]
     MathOverflow,
+    #[msg("Fee parameters cannot change while plans are open")]
+    PositionsOpenCannotChangeFee,
 }

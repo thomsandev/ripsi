@@ -984,6 +984,11 @@
       "code": 6026,
       "name": "MathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6027,
+      "name": "PositionsOpenCannotChangeFee",
+      "msg": "Fee parameters cannot change while plans are open"
     }
   ],
   "types": [

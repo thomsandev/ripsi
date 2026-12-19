@@ -8,11 +8,16 @@ import {
   type BandPoolResponseDto,
   type BandPositionDto,
   type BandVolatilityResponseDto,
+  type BoostDto,
+  type BoostPositionDto,
+  type BoostRiskTag,
   type DcaPlanDto,
   type DcaPoolResponseDto,
+  type LimitOrderDto,
   type LockConfigDto,
   type LockDto,
   type LockPoolResponseDto,
+  type LpOrderPoolDto,
   type OhlcCandleDto,
   type PoolDto,
   type PoolsListResponseDto,
@@ -22,6 +27,7 @@ import {
   type StatsDto,
   type TradeDto,
   type UserStakeDto,
+  type WalletHistoryItemDto,
 } from '@ripsi/sdk';
 import { getIndexerJson, getIndexerState } from './db.js';
 
@@ -1440,4 +1446,190 @@ export function queryDcaPool(db: DatabaseSync, pool: string): DcaPoolResponseDto
     plansCount: countRow?.cnt ?? 0,
     reasons,
   };
+}
+
+export function queryBoosts(db: DatabaseSync, solUsd = DEFAULT_SOL_USD): BoostDto[] {
+  const stakeRes = queryStakePools(db, solUsd);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const poolsByLp = new Map<string, PoolRow>();
+  const allPools = db.prepare('SELECT * FROM pools').all() as unknown as PoolRow[];
+  for (const p of allPools) poolsByLp.set(p.lp_mint, p);
+
+  return stakeRes.pools
+    .filter((sp) => sp.kind === 'lp' || poolsByLp.has(sp.stakeMint))
+    .map((sp) => {
+      const amm = poolsByLp.get(sp.stakeMint);
+      const riskTags: BoostRiskTag[] = [];
+      if (amm) {
+        const ageHours = (nowSec - amm.created_at) / 3600;
+        if (ageHours < 168) riskTags.push('new_token');
+        if (!amm.verified) riskTags.push('unverified');
+      } else {
+        riskTags.push('thin_market');
+      }
+      const durationSecs = Math.max(0, sp.periodFinishTs - nowSec);
+      return {
+        id: sp.address,
+        stakePoolAddress: sp.address,
+        ammPoolAddress: amm?.address ?? null,
+        lpMint: sp.stakeMint,
+        rewardMint: sp.rewardMint,
+        rewardSymbol: sp.rewardMint.slice(0, 4),
+        totalRewards: sp.totalStaked.amount,
+        rewardRateScaled: sp.rewardRateScaled,
+        durationSecs,
+        startAt: nowSec,
+        endAt: sp.periodFinishTs,
+        totalStaked: sp.totalStaked.amount,
+        stakers: sp.stakers,
+        aprPct: sp.aprPct,
+        riskTags,
+        active: !sp.paused && sp.periodFinishTs > nowSec,
+      };
+    });
+}
+
+export function queryBoostPositions(db: DatabaseSync, owner: string): BoostPositionDto[] {
+  const positions = queryStakePositions(db, owner);
+  return positions.map((pos) => ({
+    boostId: pos.pool,
+    stakePoolAddress: pos.pool,
+    owner: pos.owner,
+    stakedLp: pos.amount,
+    rewardsOwed: pos.rewardsOwed,
+    stakedAt: pos.stakedAt,
+  }));
+}
+
+export function queryOrders(
+  db: DatabaseSync,
+  opts: { owner?: string; pool?: string } = {},
+): LimitOrderDto[] {
+  const plans = queryDcaPlans(db, { owner: opts.owner, status: 'all' });
+  return plans
+    .filter(
+      (p) =>
+        (!opts.pool || p.pool === opts.pool) &&
+        BigInt(p.limitNum) > 0n &&
+        BigInt(p.limitDen) > 0n,
+    )
+    .map((p) => ({
+      address: p.address,
+      owner: p.owner,
+      pool: p.pool,
+      side: p.side,
+      status:
+        p.status === 'done'
+          ? 'filled'
+          : p.status === 'closed'
+            ? 'cancelled'
+            : p.status,
+      totalIn: p.totalIn,
+      spentIn: p.spentIn,
+      receivedOut: p.receivedOut,
+      fillsTotal: p.fillsTotal,
+      fillsDone: p.fillsDone,
+      limitNum: p.limitNum,
+      limitDen: p.limitDen,
+      createdAt: p.createdAt,
+      expiresAt: p.expiresAt,
+    }));
+}
+
+export function queryLpOpenPools(db: DatabaseSync, solUsd = DEFAULT_SOL_USD): LpOrderPoolDto[] {
+  const res = queryPools(db, { limit: 100, includeSuspect: '1', includeUnverified: '1' }, solUsd);
+  const bandCounts = new Map<string, number>();
+  const rows = db
+    .prepare('SELECT pool, COUNT(*) AS cnt FROM band_positions WHERE status IN (0, 1, 2) GROUP BY pool')
+    .all() as unknown as Array<{ pool: string; cnt: number }>;
+  for (const r of rows) bandCounts.set(r.pool, r.cnt);
+
+  return res.pools.map((p) => {
+    const reasons: string[] = [];
+    if (p.liquidityUsd < 1000) reasons.push('Low liquidity (< $1,000)');
+    return {
+      poolAddress: p.poolAddress,
+      symbol: p.symbol,
+      quoteSymbol: p.quoteSymbol,
+      liquidityUsd: p.liquidityUsd,
+      volume24hUsd: p.volumeUsd.h24,
+      squeeze: p.squeeze ?? 0,
+      activeBands: bandCounts.get(p.poolAddress) ?? 0,
+      eligible: reasons.length === 0,
+      reasons,
+    };
+  });
+}
+
+export function queryWalletHistory(db: DatabaseSync, wallet: string): WalletHistoryItemDto[] {
+  const items: WalletHistoryItemDto[] = [];
+
+  const trades = db
+    .prepare('SELECT sig, ix, pool, side, base_amount, quote_amount, block_time FROM trades WHERE trader = ? ORDER BY block_time DESC LIMIT 50')
+    .all(wallet) as unknown as Array<{
+      sig: string;
+      ix: number;
+      pool: string;
+      side: string;
+      base_amount: string;
+      quote_amount: string;
+      block_time: number;
+    }>;
+  for (const t of trades) {
+    items.push({
+      id: `trade:${t.sig}:${t.ix}`,
+      kind: 'swap',
+      pool: t.pool,
+      summary: `${t.side.toUpperCase()} swap`,
+      amountText: `${t.quote_amount} quote / ${t.base_amount} base`,
+      timestamp: t.block_time,
+      status: 'confirmed',
+      signature: t.sig,
+    });
+  }
+
+  const locks = queryLocks(db, { owner: wallet, limit: 50 });
+  for (const l of locks) {
+    items.push({
+      id: `lock:${l.address}`,
+      kind: 'lock',
+      pool: l.pool,
+      summary: `LP Lock (Tier ${l.tier})`,
+      amountText: `${l.amount} LP`,
+      timestamp: l.startAt,
+      status: l.status,
+      signature: null,
+    });
+  }
+
+  const dcas = queryDcaPlans(db, { owner: wallet, status: 'all' });
+  for (const d of dcas) {
+    items.push({
+      id: `dca:${d.address}`,
+      kind: 'dca',
+      pool: d.pool,
+      summary: `${d.side.toUpperCase()} DCA (${d.fillsDone}/${d.fillsTotal})`,
+      amountText: d.totalIn,
+      timestamp: d.createdAt,
+      status: d.status,
+      signature: null,
+    });
+  }
+
+  const bands = queryBandPositions(db, { owner: wallet, status: 'all' });
+  for (const b of bands) {
+    items.push({
+      id: `band:${b.address}`,
+      kind: 'band',
+      pool: b.pool,
+      summary: `Band (-${b.lowerBps}/+${b.upperBps} bps)`,
+      amountText: b.depositLamports,
+      timestamp: b.createdAt,
+      status: b.status,
+      signature: null,
+    });
+  }
+
+  items.sort((a, b) => b.timestamp - a.timestamp);
+  return items.slice(0, 100);
 }

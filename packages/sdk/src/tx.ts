@@ -541,6 +541,8 @@ export interface LockLpParams {
   amount: bigint;
   nonce: bigint | number;
   maxFeeLamports: bigint;
+  /** Must be true when tier === 5 (forever lock — irreversible). */
+  confirmedForever: boolean;
   ownerToken?: PublicKey;
   programId?: PublicKey;
 }
@@ -557,6 +559,7 @@ export function buildLockIx(params: LockLpParams): TransactionInstruction {
     amount: toBn(params.amount),
     nonce: toBn(params.nonce),
     max_fee_lamports: toBn(params.maxFeeLamports),
+    confirmed_forever: params.confirmedForever,
   });
 
   return new TransactionInstruction({

@@ -27,17 +27,22 @@ import {
   queryBandPositionById,
   queryBandPositions,
   queryBandVolatility,
+  queryBoostPositions,
+  queryBoosts,
   queryDcaPlans,
   queryDcaPool,
   queryLockById,
   queryLocks,
+  queryLpOpenPools,
   queryOhlc,
+  queryOrders,
   queryPoolLocks,
   queryPoolSeries,
   queryPools,
   queryStakePools,
   queryStakePositions,
   queryTrades,
+  queryWalletHistory,
 } from './queries.js';
 import { type RpcClient, createConnectionRpcClient } from './rpc.js';
 
@@ -356,6 +361,35 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
 
   app.get<{ Params: { pool: string } }>('/v1/dca/pool/:pool', async (req) => {
     return queryDcaPool(db, req.params.pool);
+  });
+
+  app.get('/v1/boosts', async () => {
+    return { enabled: true, boosts: queryBoosts(db, solUsd) };
+  });
+
+  app.get('/v1/boosts/positions', async (req) => {
+    const q = (req.query as Record<string, string | undefined>) ?? {};
+    const owner = q.owner?.trim() ?? '';
+    return { owner, positions: owner ? queryBoostPositions(db, owner) : [] };
+  });
+
+  app.get('/v1/orders', async (req) => {
+    const q = (req.query as Record<string, string | undefined>) ?? {};
+    return {
+      orders: queryOrders(db, {
+        owner: q.owner?.trim() || undefined,
+        pool: q.pool?.trim() || undefined,
+      }),
+    };
+  });
+
+  app.get('/v1/lp/pools', async () => {
+    return { pools: queryLpOpenPools(db, solUsd) };
+  });
+
+  app.get('/v1/wallets/:wallet/history', async (req) => {
+    const { wallet } = req.params as { wallet: string };
+    return { wallet, items: queryWalletHistory(db, wallet) };
   });
 
   // -------------------------------------------------------------------------

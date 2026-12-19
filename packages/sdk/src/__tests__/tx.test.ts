@@ -207,6 +207,7 @@ describe('Transaction and instruction builders', () => {
       amount: 10_000n,
       nonce: 1n,
       maxFeeLamports: 50_000_000n,
+      confirmedForever: false,
     });
     expect(lockTx.instructions).toHaveLength(1);
     const lockIx = lockTx.instructions[0]!;

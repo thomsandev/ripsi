@@ -3,6 +3,8 @@ import type {
   BandPoolResponseDto,
   BandPositionsResponseDto,
   BandVolatilityResponseDto,
+  BoostPositionsResponseDto,
+  BoostsResponseDto,
   DcaPlansResponseDto,
   DcaPoolResponseDto,
   HealthDto,
@@ -10,7 +12,9 @@ import type {
   LockDetailResponseDto,
   LockPoolResponseDto,
   LocksResponseDto,
+  LpOpenPoolsResponseDto,
   OhlcResponseDto,
+  OrdersResponseDto,
   PoolDto,
   PoolsListResponseDto,
   SeriesResponseDto,
@@ -19,6 +23,7 @@ import type {
   StatsDto,
   StreamEventType,
   TradesResponseDto,
+  WalletHistoryResponseDto,
 } from '@ripsi/sdk';
 import { API_URL } from './config';
 
@@ -240,4 +245,37 @@ export function subscribeStream(handlers: StreamHandlers): () => void {
     }
     source.close();
   };
+}
+
+export function getBoosts(signal?: AbortSignal): Promise<BoostsResponseDto> {
+  return fetchJson<BoostsResponseDto>('/v1/boosts', signal);
+}
+
+export function getBoostPositions(owner: string, signal?: AbortSignal): Promise<BoostPositionsResponseDto> {
+  return fetchJson<BoostPositionsResponseDto>(
+    `/v1/boosts/positions?owner=${encodeURIComponent(owner)}`,
+    signal,
+  );
+}
+
+export function getOrders(
+  opts: { owner?: string; pool?: string } = {},
+  signal?: AbortSignal,
+): Promise<OrdersResponseDto> {
+  const params = new URLSearchParams();
+  if (opts.owner) params.set('owner', opts.owner);
+  if (opts.pool) params.set('pool', opts.pool);
+  const qs = params.toString();
+  return fetchJson<OrdersResponseDto>(`/v1/orders${qs ? `?${qs}` : ''}`, signal);
+}
+
+export function getLpOpenPools(signal?: AbortSignal): Promise<LpOpenPoolsResponseDto> {
+  return fetchJson<LpOpenPoolsResponseDto>('/v1/lp/pools', signal);
+}
+
+export function getWalletHistory(wallet: string, signal?: AbortSignal): Promise<WalletHistoryResponseDto> {
+  return fetchJson<WalletHistoryResponseDto>(
+    `/v1/wallets/${encodeURIComponent(wallet)}/history`,
+    signal,
+  );
 }

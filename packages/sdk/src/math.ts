@@ -787,3 +787,141 @@ export function validateDcaDraft(
     keeperFeeBudget,
   };
 }
+
+export function allocateWeights(budget: bigint, weights: number[]): bigint[] {
+  if (!weights.length) return [];
+  if (weights.some((w) => !Number.isInteger(w) || w < 0)) {
+    throw new Error('Weights must be non-negative integers.');
+  }
+  const sum = BigInt(weights.reduce((acc, w) => acc + w, 0));
+  if (sum === 0n || budget <= 0n) return weights.map(() => 0n);
+  const out = weights.map((w) => (budget * BigInt(w)) / sum);
+  const rem = budget - out.reduce((acc, v) => acc + v, 0n);
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (weights[i]! > 0) {
+      out[i] = out[i]! + rem;
+      break;
+    }
+  }
+  return out;
+}
+
+export function buildLadderPreset(
+  preset: 'dip' | 'speeds' | 'band-sell' | 'blank',
+  budget: bigint,
+  spotNum: bigint,
+  spotDen: bigint,
+): Array<{
+  id: string;
+  side: 'buy' | 'sell';
+  pctOffset: number;
+  amount: bigint;
+  limitNum: bigint;
+  limitDen: bigint;
+}> {
+  if (budget <= 0n || spotNum <= 0n || spotDen <= 0n) return [];
+  const makeLimit = (pctOffset: number) => {
+    const num = spotNum * BigInt(Math.max(100, Math.round((100 + pctOffset) * 100)));
+    const den = spotDen * 10_000n;
+    return { limitNum: num, limitDen: den };
+  };
+
+  if (preset === 'dip') {
+    const pcts = [-10, -20, -40];
+    const amounts = allocateWeights(budget, [1, 2, 3]);
+    return pcts.map((pct, i) => ({
+      id: `dip-${i}`,
+      side: 'buy' as const,
+      pctOffset: pct,
+      amount: amounts[i] ?? 0n,
+      ...makeLimit(pct),
+    }));
+  }
+  if (preset === 'band-sell') {
+    const pcts = [25, 50, 100];
+    const amounts = allocateWeights(budget, [1, 1, 1]);
+    return pcts.map((pct, i) => ({
+      id: `sell-${i}`,
+      side: 'sell' as const,
+      pctOffset: pct,
+      amount: amounts[i] ?? 0n,
+      ...makeLimit(pct),
+    }));
+  }
+  return [];
+}
+
+export function quoteZapSingleSide(
+  side: 'base' | 'quote',
+  totalIn: bigint,
+  pool: {
+    baseReserve: bigint;
+    quoteReserve: bigint;
+    lpSupply: bigint;
+    lpFeeBps: number;
+    protocolFeeBps: number;
+    creatorFeeBps: number;
+  },
+): {
+  swapIn: bigint;
+  swapOut: bigint;
+  depositBase: bigint;
+  depositQuote: bigint;
+  expectedLpOut: bigint;
+} {
+  if (totalIn <= 1n || pool.baseReserve <= 0n || pool.quoteReserve <= 0n || pool.lpSupply <= 0n) {
+    return {
+      swapIn: 0n,
+      swapOut: 0n,
+      depositBase: 0n,
+      depositQuote: 0n,
+      expectedLpOut: 0n,
+    };
+  }
+
+  const swapIn = totalIn / 2n;
+  const remaining = totalIn - swapIn;
+  const fees = {
+    lpFeeBps: pool.lpFeeBps,
+    protocolFeeBps: pool.protocolFeeBps,
+    creatorFeeBps: pool.creatorFeeBps,
+  };
+
+  if (side === 'quote') {
+    const buyQ = quoteBuyExactQuoteIn(
+      { baseReserve: pool.baseReserve, quoteReserve: pool.quoteReserve },
+      fees,
+      swapIn,
+    );
+    const postBase = pool.baseReserve - buyQ.baseAmountOut;
+    const postQuote = pool.quoteReserve + buyQ.quoteInNet + buyQ.lpFee;
+    const lpFromBase = (buyQ.baseAmountOut * pool.lpSupply) / postBase;
+    const lpFromQuote = (remaining * pool.lpSupply) / postQuote;
+    const expectedLpOut = lpFromBase < lpFromQuote ? lpFromBase : lpFromQuote;
+    return {
+      swapIn: buyQ.totalQuoteIn,
+      swapOut: buyQ.baseAmountOut,
+      depositBase: buyQ.baseAmountOut,
+      depositQuote: remaining,
+      expectedLpOut,
+    };
+  }
+
+  const sellQ = quoteSell(
+    { baseReserve: pool.baseReserve, quoteReserve: pool.quoteReserve },
+    fees,
+    swapIn,
+  );
+  const postBase = pool.baseReserve + swapIn;
+  const postQuote = pool.quoteReserve - sellQ.quoteOutGross + sellQ.lpFee;
+  const lpFromBase = (remaining * pool.lpSupply) / postBase;
+  const lpFromQuote = (sellQ.userQuoteOut * pool.lpSupply) / postQuote;
+  const expectedLpOut = lpFromBase < lpFromQuote ? lpFromBase : lpFromQuote;
+  return {
+    swapIn,
+    swapOut: sellQ.userQuoteOut,
+    depositBase: remaining,
+    depositQuote: sellQ.userQuoteOut,
+    expectedLpOut,
+  };
+}

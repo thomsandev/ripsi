@@ -12,7 +12,10 @@ const NAV_ITEMS = [
   { to: '/create', label: 'Create' },
   { to: '/locks', label: 'Locks' },
   { to: '/staking', label: 'Staking' },
+  { to: '/boosts', label: 'Boosts' },
   { to: '/simulator', label: 'Simulator' },
+  { to: '/history', label: 'History' },
+  { to: '/docs', label: 'Docs' },
 ];
 
 export function Header({ streamLive }: { streamLive: boolean }) {

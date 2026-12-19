@@ -286,6 +286,10 @@
         {
           "name": "max_fee_lamports",
           "type": "u64"
+        },
+        {
+          "name": "confirmed_forever",
+          "type": "bool"
         }
       ]
     },
@@ -492,6 +496,11 @@
       "code": 6009,
       "name": "InvalidPool",
       "msg": "Pool does not match LP mint"
+    },
+    {
+      "code": 6010,
+      "name": "ForeverNotConfirmed",
+      "msg": "Tier 5 (forever) requires confirmed_forever = true — this lock can never be unlocked"
     }
   ],
   "types": [

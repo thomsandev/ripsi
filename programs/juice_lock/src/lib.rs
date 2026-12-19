@@ -34,8 +34,10 @@ pub mod juice_lock {
         amount: u64,
         nonce: u64,
         max_fee_lamports: u64,
+        confirmed_forever: bool,
     ) -> Result<()> {
         require!(tier <= 5, LockError::InvalidTier);
+        require!(tier != 5 || confirmed_forever, LockError::ForeverNotConfirmed);
         require!(amount > 0, LockError::ZeroAmount);
         let cfg = &ctx.accounts.lock_config;
         let effective_fee = if tier == 5 {
@@ -371,4 +373,6 @@ pub enum LockError {
     MathOverflow,
     #[msg("Pool does not match LP mint")]
     InvalidPool,
+    #[msg("Tier 5 (forever) requires confirmed_forever = true — this lock can never be unlocked")]
+    ForeverNotConfirmed,
 }

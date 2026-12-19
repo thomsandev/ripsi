@@ -353,3 +353,112 @@ export interface StreamEventDto<T = unknown> {
   event: StreamEventType;
   data: T;
 }
+
+export type BoostRiskTag =
+  | 'mintable'
+  | 'freezable'
+  | 'new_token'
+  | 'thin_market'
+  | 'unverified';
+
+export interface BoostDto {
+  id: string;
+  stakePoolAddress: string;
+  ammPoolAddress: string | null;
+  lpMint: string;
+  rewardMint: string;
+  rewardSymbol: string;
+  totalRewards: string;
+  rewardRateScaled: string;
+  durationSecs: number;
+  startAt: number;
+  endAt: number;
+  totalStaked: string;
+  stakers: number;
+  aprPct: number | null;
+  riskTags: BoostRiskTag[];
+  active: boolean;
+}
+
+export interface BoostsResponseDto {
+  enabled: boolean;
+  boosts: BoostDto[];
+}
+
+export interface BoostPositionDto {
+  boostId: string;
+  stakePoolAddress: string;
+  owner: string;
+  stakedLp: string;
+  rewardsOwed: string;
+  stakedAt: number;
+}
+
+export interface BoostPositionsResponseDto {
+  owner: string;
+  positions: BoostPositionDto[];
+}
+
+export type LadderPresetId = 'dip' | 'speeds' | 'band-sell' | 'blank';
+
+export interface LadderRungDto {
+  id: string;
+  side: 'buy' | 'sell';
+  pctOffset: number;
+  amount: string;
+  limitNum: string;
+  limitDen: string;
+}
+
+export interface LimitOrderDto {
+  address: string;
+  owner: string;
+  pool: string;
+  side: 'buy' | 'sell';
+  status: 'active' | 'filled' | 'expired' | 'cancelled';
+  totalIn: string;
+  spentIn: string;
+  receivedOut: string;
+  fillsTotal: number;
+  fillsDone: number;
+  limitNum: string;
+  limitDen: string;
+  createdAt: number;
+  expiresAt: number;
+}
+
+export interface OrdersResponseDto {
+  orders: LimitOrderDto[];
+}
+
+export interface LpOrderPoolDto {
+  poolAddress: string;
+  symbol: string;
+  quoteSymbol: string;
+  liquidityUsd: number;
+  volume24hUsd: number;
+  squeeze: number;
+  activeBands: number;
+  eligible: boolean;
+  reasons: string[];
+}
+
+export interface LpOpenPoolsResponseDto {
+  pools: LpOrderPoolDto[];
+}
+
+export interface WalletHistoryItemDto {
+  id: string;
+  kind: 'swap' | 'lock' | 'stake' | 'band' | 'dca';
+  pool: string | null;
+  summary: string;
+  amountText: string;
+  timestamp: number;
+  status: string;
+  signature: string | null;
+}
+
+export interface WalletHistoryResponseDto {
+  wallet: string;
+  items: WalletHistoryItemDto[];
+}

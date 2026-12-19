@@ -52,6 +52,14 @@ pub mod juice_band {
         let cfg = &mut ctx.accounts.band_config;
         if cfg.admin != Pubkey::default() {
             require_keys_eq!(cfg.admin, ctx.accounts.admin.key(), BandError::Unauthorized);
+            let fees_changed = fee_entry_lamports != cfg.fee_entry_lamports
+                || fee_exit_lamports != cfg.fee_exit_lamports
+                || close_reward_lamports != cfg.close_reward_lamports
+                || protocol_fee_bps != cfg.protocol_fee_bps;
+            require!(
+                !fees_changed || cfg.total_open_lamports == 0,
+                BandError::PositionsOpenCannotChangeFee
+            );
         } else {
             cfg.admin = ctx.accounts.admin.key();
             cfg.total_open_lamports = 0;
@@ -2147,4 +2155,6 @@ pub enum BandError {
     MathOverflow,
     #[msg("Accounting underflow")]
     AccountingUnderflow,
+    #[msg("Fee parameters cannot change while positions are open")]
+    PositionsOpenCannotChangeFee,
 }

@@ -133,6 +133,7 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
         tier,
         amount: rawAmount,
         nonce: BigInt(Date.now()),
+        confirmedForever: tier === 5,
         maxFeeLamports:
           onChainCfg.feeLamports > 0n
             ? tier === 5

@@ -64,6 +64,7 @@ export function LockPanel({ pool, lpBalance, onSuccess }: LockPanelProps) {
         tier,
         amount: parsedAmount,
         nonce,
+        confirmedForever: tier === 5,
         maxFeeLamports:
           lockCfg.feeLamports > 0n
             ? tier === 5

@@ -1874,6 +1874,11 @@
       "code": 6029,
       "name": "AccountingUnderflow",
       "msg": "Accounting underflow"
+    },
+    {
+      "code": 6030,
+      "name": "PositionsOpenCannotChangeFee",
+      "msg": "Fee parameters cannot change while positions are open"
     }
   ],
   "types": [

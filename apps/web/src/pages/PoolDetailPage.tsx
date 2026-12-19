@@ -44,8 +44,9 @@ import { LiquidityPanel } from '../components/pool/LiquidityPanel';
 import { LockPanel } from '../components/pool/LockPanel';
 import { BandPanel } from '../components/pool/BandPanel';
 import { DcaPanel } from '../components/pool/DcaPanel';
+import { OrdersPanel } from '../components/pool/OrdersPanel';
 
-type ActionTab = 'swap' | 'liquidity' | 'lock' | 'band' | 'dca';
+type ActionTab = 'swap' | 'liquidity' | 'orders' | 'lock' | 'band' | 'dca';
 type BottomTab = 'trades' | 'details' | 'locks' | 'band';
 
 export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
@@ -557,7 +558,7 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
         <aside className="w-full lg:w-80 shrink-0 lg:sticky lg:top-16 surface-card overflow-hidden">
           <div className="border-b border-[var(--line)] bg-[var(--ink-1)] p-2">
             <div
-              className="grid grid-cols-5 gap-1 rounded bg-[var(--ink-0)] p-1"
+              className="grid grid-cols-6 gap-0.5 rounded bg-[var(--ink-0)] p-1"
               role="tablist"
               aria-label="Pool actions"
             >
@@ -565,6 +566,7 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
                 [
                   ['swap', 'Swap'],
                   ['liquidity', 'LP'],
+                  ['orders', 'Orders'],
                   ['lock', 'Lock'],
                   ['band', 'Band'],
                   ['dca', 'DCA'],
@@ -608,6 +610,7 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
                 onSuccess={refreshAll}
               />
             )}
+            {actionTab === 'orders' && <OrdersPanel pool={pool} onSuccess={refreshAll} />}
             {actionTab === 'lock' && (
               <LockPanel pool={pool} lpBalance={lpBalance} onSuccess={refreshAll} />
             )}
