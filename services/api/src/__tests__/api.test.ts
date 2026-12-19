@@ -775,16 +775,26 @@ describe('services/api (@ripsi/api)', () => {
     expect(dcaPoolRes.statusCode).toBe(200);
     expect(dcaPoolRes.json().plansCount).toBe(1);
 
-    // 10b. /v1/boosts, /v1/orders, /v1/lp/pools, /v1/wallets/:w/history
+    // 10b. /v1/boosts, /v1/boosts/positions, /v1/orders, /v1/lp/pools, /v1/wallets/:w/history
     const boostsRes = await app.inject({ method: 'GET', url: '/v1/boosts' });
     expect(boostsRes.statusCode).toBe(200);
     const boostsBody = boostsRes.json();
     expect(Array.isArray(boostsBody.boosts)).toBe(true);
-    if (boostsBody.boosts.length > 0) {
-      const b0 = boostsBody.boosts[0];
-      expect(b0.rewardSymbol).toBeTruthy();
-      expect(b0.totalRewards).not.toBe(b0.totalStaked);
-    }
+    expect(boostsBody.boosts.length).toBeGreaterThanOrEqual(1);
+    const b0 = boostsBody.boosts[0];
+    expect(b0.rewardSymbol).toBeTruthy();
+    expect(b0.startAt).toBeGreaterThan(0);
+    expect(BigInt(b0.totalRewards)).toBeGreaterThan(0n);
+    expect(b0.totalRewards).not.toBe(b0.totalStaked);
+
+    const boostPosRes = await app.inject({
+      method: 'GET',
+      url: `/v1/boosts/positions?owner=${owner.toBase58()}`,
+    });
+    expect(boostPosRes.statusCode).toBe(200);
+    expect(Array.isArray(boostPosRes.json().positions)).toBe(true);
+    expect(boostPosRes.json().positions.length).toBeGreaterThanOrEqual(1);
+    expect(boostPosRes.json().positions[0].owner).toBe(owner.toBase58());
 
     const ordersRes = await app.inject({
       method: 'GET',
