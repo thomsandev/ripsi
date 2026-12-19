@@ -1,0 +1,9 @@
+node_modules/
+dist/
+target/
+.anchor/
+reference/
+*.db
+*.sqlite
+.env
+.DS_Store

@@ -1,0 +1,1423 @@
+{
+  "address": "8P3uvBSZssRzUzwpZzKiPkSgVT5iZRaFZeb1mHhQmm3c",
+  "metadata": {
+    "name": "juice_dca",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Scheduled and limit-bounded DCA vault with juice_amm CPI"
+  },
+  "instructions": [
+    {
+      "name": "close_plan",
+      "discriminator": [
+        45,
+        137,
+        184,
+        220,
+        162,
+        253,
+        161,
+        8
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "owner",
+          "writable": true,
+          "relations": [
+            "plan"
+          ]
+        },
+        {
+          "name": "dca_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "plan",
+          "writable": true
+        },
+        {
+          "name": "auth",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "input_escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  105,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "out_escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  111,
+                  117,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_in_token_account",
+          "writable": true
+        },
+        {
+          "name": "owner_out_token_account",
+          "writable": true
+        },
+        {
+          "name": "owner_stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  111,
+                  119,
+                  110,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "create_plan",
+      "discriminator": [
+        77,
+        43,
+        141,
+        254,
+        212,
+        118,
+        41,
+        186
+      ],
+      "accounts": [
+        {
+          "name": "owner",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "dca_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool"
+        },
+        {
+          "name": "input_mint"
+        },
+        {
+          "name": "output_mint"
+        },
+        {
+          "name": "plan",
+          "writable": true
+        },
+        {
+          "name": "auth",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "input_escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  105,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "out_escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  111,
+                  117,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_in_token",
+          "writable": true
+        },
+        {
+          "name": "owner_stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  111,
+                  119,
+                  110,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "owner"
+              }
+            ]
+          }
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "nonce",
+          "type": "u64"
+        },
+        {
+          "name": "side",
+          "type": "u8"
+        },
+        {
+          "name": "total_in",
+          "type": "u64"
+        },
+        {
+          "name": "fills_total",
+          "type": "u16"
+        },
+        {
+          "name": "interval_secs",
+          "type": "i64"
+        },
+        {
+          "name": "start_at",
+          "type": "i64"
+        },
+        {
+          "name": "max_cost_bps",
+          "type": "u16"
+        },
+        {
+          "name": "limit_num",
+          "type": "u64"
+        },
+        {
+          "name": "limit_den",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "execute_slice",
+      "discriminator": [
+        124,
+        60,
+        40,
+        35,
+        122,
+        84,
+        240,
+        176
+      ],
+      "accounts": [
+        {
+          "name": "keeper",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "dca_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "amm_config",
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  103,
+                  108,
+                  111,
+                  98,
+                  97,
+                  108,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ],
+            "program": {
+              "kind": "const",
+              "value": [
+                174,
+                161,
+                230,
+                57,
+                117,
+                41,
+                15,
+                72,
+                200,
+                95,
+                89,
+                171,
+                8,
+                207,
+                155,
+                109,
+                215,
+                71,
+                2,
+                237,
+                254,
+                150,
+                215,
+                84,
+                227,
+                75,
+                103,
+                21,
+                75,
+                148,
+                2,
+                86
+              ]
+            }
+          }
+        },
+        {
+          "name": "plan",
+          "writable": true
+        },
+        {
+          "name": "auth",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  97,
+                  117,
+                  116,
+                  104
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "input_escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  105,
+                  110
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "out_escrow",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  111,
+                  117,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "owner_out_token_account",
+          "writable": true
+        },
+        {
+          "name": "owner_stats",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  111,
+                  119,
+                  110,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "plan.owner",
+                "account": "DcaPlan"
+              }
+            ]
+          }
+        },
+        {
+          "name": "pool",
+          "writable": true
+        },
+        {
+          "name": "pool_base_token_account",
+          "writable": true
+        },
+        {
+          "name": "pool_quote_token_account",
+          "writable": true
+        },
+        {
+          "name": "protocol_fee_token_account",
+          "writable": true
+        },
+        {
+          "name": "creator_fee_token_account",
+          "writable": true
+        },
+        {
+          "name": "amm_program",
+          "address": "Ckh8C5uJmWSKBBVz2Udpku2g1zfwzV9BFen9brEKuxTP"
+        },
+        {
+          "name": "token_program",
+          "address": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "min_out_guard",
+          "type": "u64"
+        }
+      ]
+    },
+    {
+      "name": "init_config",
+      "discriminator": [
+        23,
+        235,
+        115,
+        232,
+        168,
+        96,
+        1,
+        231
+      ],
+      "accounts": [
+        {
+          "name": "admin",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "dca_config",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  100,
+                  99,
+                  97,
+                  95,
+                  99,
+                  111,
+                  110,
+                  102,
+                  105,
+                  103
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "keeper",
+          "type": "pubkey"
+        },
+        {
+          "name": "treasury",
+          "type": "pubkey"
+        },
+        {
+          "name": "paused",
+          "type": "bool"
+        },
+        {
+          "name": "min_interval_secs",
+          "type": "i64"
+        },
+        {
+          "name": "max_duration_secs",
+          "type": "i64"
+        },
+        {
+          "name": "keeper_fee_lamports",
+          "type": "u64"
+        },
+        {
+          "name": "protocol_fee_bps",
+          "type": "u16"
+        },
+        {
+          "name": "min_fill_lamports",
+          "type": "u64"
+        },
+        {
+          "name": "max_fill_lamports",
+          "type": "u64"
+        },
+        {
+          "name": "max_plan_lamports",
+          "type": "u64"
+        },
+        {
+          "name": "max_owner_lamports",
+          "type": "u64"
+        },
+        {
+          "name": "max_total_lamports",
+          "type": "u64"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "DcaConfig",
+      "discriminator": [
+        100,
+        234,
+        207,
+        214,
+        204,
+        72,
+        89,
+        150
+      ]
+    },
+    {
+      "name": "DcaOwnerStats",
+      "discriminator": [
+        238,
+        91,
+        101,
+        229,
+        95,
+        107,
+        105,
+        198
+      ]
+    },
+    {
+      "name": "DcaPlan",
+      "discriminator": [
+        231,
+        97,
+        112,
+        227,
+        171,
+        241,
+        52,
+        84
+      ]
+    },
+    {
+      "name": "GlobalConfig",
+      "discriminator": [
+        149,
+        8,
+        156,
+        202,
+        160,
+        252,
+        176,
+        217
+      ]
+    },
+    {
+      "name": "Pool",
+      "discriminator": [
+        241,
+        154,
+        109,
+        4,
+        17,
+        177,
+        109,
+        188
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "DcaConfigChanged",
+      "discriminator": [
+        122,
+        253,
+        121,
+        14,
+        56,
+        59,
+        182,
+        220
+      ]
+    },
+    {
+      "name": "DcaPlanCancelled",
+      "discriminator": [
+        77,
+        99,
+        64,
+        2,
+        78,
+        119,
+        35,
+        254
+      ]
+    },
+    {
+      "name": "DcaPlanCreated",
+      "discriminator": [
+        67,
+        245,
+        122,
+        51,
+        11,
+        166,
+        228,
+        225
+      ]
+    },
+    {
+      "name": "DcaSliceExecuted",
+      "discriminator": [
+        183,
+        21,
+        85,
+        62,
+        47,
+        74,
+        196,
+        37
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "Unauthorized",
+      "msg": "Unauthorized"
+    },
+    {
+      "code": 6001,
+      "name": "Paused",
+      "msg": "DCA program is paused"
+    },
+    {
+      "code": 6002,
+      "name": "InvalidConfig",
+      "msg": "Invalid configuration"
+    },
+    {
+      "code": 6003,
+      "name": "InvalidSide",
+      "msg": "Invalid side (must be 0 or 1)"
+    },
+    {
+      "code": 6004,
+      "name": "ZeroAmount",
+      "msg": "Amount must be greater than zero"
+    },
+    {
+      "code": 6005,
+      "name": "InvalidFillsTotal",
+      "msg": "Fills total must be at least 2"
+    },
+    {
+      "code": 6006,
+      "name": "InvalidInterval",
+      "msg": "Interval below min_interval_secs"
+    },
+    {
+      "code": 6007,
+      "name": "DurationTooLong",
+      "msg": "Plan duration exceeds max_duration_secs"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidMaxCost",
+      "msg": "Max cost bps must be 50..=500"
+    },
+    {
+      "code": 6009,
+      "name": "EmptyPool",
+      "msg": "Pool has no liquidity"
+    },
+    {
+      "code": 6010,
+      "name": "InvalidMint",
+      "msg": "Invalid mint for plan side"
+    },
+    {
+      "code": 6011,
+      "name": "FillTooSmall",
+      "msg": "Per-fill notional below min_fill_lamports"
+    },
+    {
+      "code": 6012,
+      "name": "FillTooLarge",
+      "msg": "Per-fill notional above max_fill_lamports"
+    },
+    {
+      "code": 6013,
+      "name": "PlanTooLarge",
+      "msg": "Plan notional exceeds max_plan_lamports"
+    },
+    {
+      "code": 6014,
+      "name": "OwnerCapExceeded",
+      "msg": "Owner open lamports cap exceeded"
+    },
+    {
+      "code": 6015,
+      "name": "GlobalCapExceeded",
+      "msg": "Global open lamports cap exceeded"
+    },
+    {
+      "code": 6016,
+      "name": "InvalidStartAt",
+      "msg": "Invalid start timestamp"
+    },
+    {
+      "code": 6017,
+      "name": "PlanNotActive",
+      "msg": "Plan is not active"
+    },
+    {
+      "code": 6018,
+      "name": "PlanAlreadyComplete",
+      "msg": "Plan is already complete"
+    },
+    {
+      "code": 6019,
+      "name": "TooEarly",
+      "msg": "Too early for next fill"
+    },
+    {
+      "code": 6020,
+      "name": "PlanExpired",
+      "msg": "Plan has expired"
+    },
+    {
+      "code": 6021,
+      "name": "PlanNotExpired",
+      "msg": "Plan has not expired yet"
+    },
+    {
+      "code": 6022,
+      "name": "PriceLimitNotMet",
+      "msg": "Price limit condition not met"
+    },
+    {
+      "code": 6023,
+      "name": "CostTooHigh",
+      "msg": "Swap cost exceeds max_cost_bps"
+    },
+    {
+      "code": 6024,
+      "name": "SlippageExceeded",
+      "msg": "Slippage limit exceeded"
+    },
+    {
+      "code": 6025,
+      "name": "InsufficientFeeBudget",
+      "msg": "Insufficient keeper fee budget"
+    },
+    {
+      "code": 6026,
+      "name": "MathOverflow",
+      "msg": "Math overflow"
+    }
+  ],
+  "types": [
+    {
+      "name": "DcaConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "keeper",
+            "type": "pubkey"
+          },
+          {
+            "name": "treasury",
+            "type": "pubkey"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "min_interval_secs",
+            "type": "i64"
+          },
+          {
+            "name": "max_duration_secs",
+            "type": "i64"
+          },
+          {
+            "name": "keeper_fee_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "protocol_fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "min_fill_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "max_fill_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "max_plan_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "max_owner_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "max_total_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "total_open_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DcaConfigChanged",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "keeper",
+            "type": "pubkey"
+          },
+          {
+            "name": "paused",
+            "type": "bool"
+          },
+          {
+            "name": "min_interval_secs",
+            "type": "i64"
+          },
+          {
+            "name": "max_duration_secs",
+            "type": "i64"
+          },
+          {
+            "name": "keeper_fee_lamports",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DcaOwnerStats",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "open_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DcaPlan",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "base_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "quote_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "nonce",
+            "type": "u64"
+          },
+          {
+            "name": "side",
+            "type": "u8"
+          },
+          {
+            "name": "total_in",
+            "type": "u64"
+          },
+          {
+            "name": "spent_in",
+            "type": "u64"
+          },
+          {
+            "name": "received_out",
+            "type": "u64"
+          },
+          {
+            "name": "notional_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "fills_total",
+            "type": "u16"
+          },
+          {
+            "name": "fills_done",
+            "type": "u16"
+          },
+          {
+            "name": "interval_secs",
+            "type": "i64"
+          },
+          {
+            "name": "start_at",
+            "type": "i64"
+          },
+          {
+            "name": "next_fill_at",
+            "type": "i64"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          },
+          {
+            "name": "max_cost_bps",
+            "type": "u16"
+          },
+          {
+            "name": "limit_num",
+            "type": "u64"
+          },
+          {
+            "name": "limit_den",
+            "type": "u64"
+          },
+          {
+            "name": "keeper_fee_budget",
+            "type": "u64"
+          },
+          {
+            "name": "keeper_fee_paid",
+            "type": "u64"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "closed_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "auth_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DcaPlanCancelled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "plan",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "status",
+            "type": "u8"
+          },
+          {
+            "name": "refunded_in",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DcaPlanCreated",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "plan",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "nonce",
+            "type": "u64"
+          },
+          {
+            "name": "side",
+            "type": "u8"
+          },
+          {
+            "name": "total_in",
+            "type": "u64"
+          },
+          {
+            "name": "fills_total",
+            "type": "u16"
+          },
+          {
+            "name": "interval_secs",
+            "type": "i64"
+          },
+          {
+            "name": "expires_at",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DcaSliceExecuted",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "plan",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "fills_done",
+            "type": "u16"
+          },
+          {
+            "name": "fills_total",
+            "type": "u16"
+          },
+          {
+            "name": "spent_in",
+            "type": "u64"
+          },
+          {
+            "name": "received_out",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "GlobalConfig",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "admin",
+            "type": "pubkey"
+          },
+          {
+            "name": "protocol_fee_recipient",
+            "type": "pubkey"
+          },
+          {
+            "name": "lp_fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "protocol_fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "creator_fee_bps",
+            "type": "u16"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Pool",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "index",
+            "type": "u16"
+          },
+          {
+            "name": "creator",
+            "type": "pubkey"
+          },
+          {
+            "name": "base_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "quote_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "lp_mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool_base_token_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "pool_quote_token_account",
+            "type": "pubkey"
+          },
+          {
+            "name": "base_reserve",
+            "type": "u64"
+          },
+          {
+            "name": "quote_reserve",
+            "type": "u64"
+          },
+          {
+            "name": "lp_supply",
+            "type": "u64"
+          },
+          {
+            "name": "created_at",
+            "type": "i64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "lp_mint_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    }
+  ]
+}

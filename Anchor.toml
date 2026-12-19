@@ -1,0 +1,30 @@
+[toolchain]
+anchor_version = "0.30.1"
+
+[features]
+resolution = true
+skip-lint = false
+
+[programs.localnet]
+juice_amm = "Ckh8C5uJmWSKBBVz2Udpku2g1zfwzV9BFen9brEKuxTP"
+juice_lock = "EZusC8hSyH6Hvf7jaLVpHsN6hnwHm4xpZzDuCds7ZrXt"
+juice_staking = "JD1o1bMo1LqzRoLXiu4V6qkvFBZA3RiRadCXs81SkVvp"
+juice_band = "sxkZZiVbkvX92BeANWR1Awng3WQG1wbSuJtgiVS4Zhb"
+juice_dca = "8P3uvBSZssRzUzwpZzKiPkSgVT5iZRaFZeb1mHhQmm3c"
+
+[programs.devnet]
+juice_amm = "Ckh8C5uJmWSKBBVz2Udpku2g1zfwzV9BFen9brEKuxTP"
+juice_lock = "EZusC8hSyH6Hvf7jaLVpHsN6hnwHm4xpZzDuCds7ZrXt"
+juice_staking = "JD1o1bMo1LqzRoLXiu4V6qkvFBZA3RiRadCXs81SkVvp"
+juice_band = "sxkZZiVbkvX92BeANWR1Awng3WQG1wbSuJtgiVS4Zhb"
+juice_dca = "8P3uvBSZssRzUzwpZzKiPkSgVT5iZRaFZeb1mHhQmm3c"
+
+[registry]
+url = "https://api.apr.dev"
+
+[provider]
+cluster = "localnet"
+wallet = "~/.config/solana/id.json"
+
+[scripts]
+test = "pnpm ts-mocha -p ./tsconfig.anchor.json -t 1000000 tests/**/*.ts"

@@ -1,0 +1,22 @@
+[package]
+name = "juice_dca"
+version = "0.1.0"
+description = "Scheduled and limit-bounded DCA vault with juice_amm CPI"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "juice_dca"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-admin = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build", "juice_amm/idl-build"]
+
+[dependencies]
+anchor-lang = { version = "0.30.1", features = ["init-if-needed"] }
+anchor-spl = "0.30.1"
+juice_amm = { path = "../juice_amm", features = ["cpi"] }

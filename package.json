@@ -1,0 +1,31 @@
+{
+  "name": "juice-clone",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev:api": "pnpm --filter @juice-clone/api dev",
+    "dev:web": "pnpm --filter @juice-clone/web dev",
+    "dev:keeper": "pnpm --filter @juice-clone/keeper dev",
+    "build": "pnpm --filter @juice-clone/sdk build && pnpm --filter @juice-clone/api build && pnpm --filter @juice-clone/keeper build && pnpm --filter @juice-clone/web build",
+    "test": "pnpm --filter @juice-clone/sdk test && pnpm --filter @juice-clone/api test",
+    "anchor:build": "anchor build",
+    "anchor:test": "anchor test"
+  },
+  "devDependencies": {
+    "@coral-xyz/anchor": "^0.30.1",
+    "@solana/spl-token": "^0.4.9",
+    "@solana/web3.js": "^1.95.0",
+    "@types/bn.js": "^5.1.6",
+    "@types/chai": "^4.3.20",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.0.0",
+    "bn.js": "^5.2.1",
+    "chai": "^4.5.0",
+    "litesvm": "^0.8.0",
+    "mocha": "^11.1.0",
+    "ts-mocha": "^11.1.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}
