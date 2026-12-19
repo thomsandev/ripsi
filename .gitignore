@@ -3,7 +3,12 @@ dist/
 target/
 .anchor/
 reference/
+test-ledger/
+services/api/data/
 *.db
+*.db-shm
+*.db-wal
 *.sqlite
 .env
+.env.local
 .DS_Store

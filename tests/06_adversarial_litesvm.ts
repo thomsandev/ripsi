@@ -457,16 +457,69 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
   describe("juice_lock adversarial boundaries", () => {
     it("enforces exact 1s pre-expiry rejection, exact-timestamp unlock, tier 5 forever rejection, wrong owner/mint, and extend shortening", () => {
       const t0 = 1_750_000_000n;
-      const svm = setupSvm([[LOCK_PROGRAM_ID, "juice_lock"]], t0);
+      const svm = setupSvm(
+        [
+          [AMM_PROGRAM_ID, "juice_amm"],
+          [LOCK_PROGRAM_ID, "juice_lock"],
+        ],
+        t0
+      );
       const admin = Keypair.generate();
       const owner = Keypair.generate();
       const attacker = Keypair.generate();
       const treasury = Keypair.generate();
       for (const kp of [admin, owner, attacker]) svm.airdrop(kp.publicKey, 20_000_000_000n);
 
-      const lpMint = createMintInSvm(svm, admin, admin.publicKey, 9);
+      const baseMint = createMintInSvm(svm, admin, admin.publicKey, 6);
+      const quoteMint = createMintInSvm(svm, admin, admin.publicKey, 9);
+      const ownerBase = createAtaAndMint(svm, owner, baseMint, owner.publicKey, admin, 10_000_000_000n);
+      const ownerQuote = createAtaAndMint(svm, owner, quoteMint, owner.publicKey, admin, 10_000_000_000n);
+      const pool = pda(
+        [Buffer.from("pool"), u16Le(0), owner.publicKey.toBuffer(), baseMint.toBuffer(), quoteMint.toBuffer()],
+        AMM_PROGRAM_ID
+      );
+      const lpMint = pda([Buffer.from("pool_lp_mint"), pool.toBuffer()], AMM_PROGRAM_ID);
+      const poolBase = getAssociatedTokenAddressSync(baseMint, pool, true);
+      const poolQuote = getAssociatedTokenAddressSync(quoteMint, pool, true);
+      const poolLp = getAssociatedTokenAddressSync(lpMint, pool, true);
+      const ownerLp = getAssociatedTokenAddressSync(lpMint, owner.publicKey, false);
+
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: AMM_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: baseMint, isSigner: false, isWritable: false },
+                { pubkey: quoteMint, isSigner: false, isWritable: false },
+                { pubkey: pool, isSigner: false, isWritable: true },
+                { pubkey: lpMint, isSigner: false, isWritable: true },
+                { pubkey: poolBase, isSigner: false, isWritable: true },
+                { pubkey: poolQuote, isSigner: false, isWritable: true },
+                { pubkey: poolLp, isSigner: false, isWritable: true },
+                { pubkey: ownerBase, isSigner: false, isWritable: true },
+                { pubkey: ownerQuote, isSigner: false, isWritable: true },
+                { pubkey: ownerLp, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: ASSOCIATED_TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: ammIxCoder.encode("create_pool", {
+                index: 0,
+                base_amount_in: new BN("1000000000"),
+                quote_amount_in: new BN("1000000000"),
+              }),
+            }),
+          ],
+          [owner]
+        ),
+        "amm_pool_for_lock"
+      );
+      const initialOwnerLp = tokenBalance(svm, ownerLp);
+
       const wrongMint = createMintInSvm(svm, admin, admin.publicKey, 9);
-      const ownerLp = createAtaAndMint(svm, owner, lpMint, owner.publicKey, admin, 1_000_000_000n);
       const attackerLp = createAtaAndMint(svm, attacker, lpMint, attacker.publicKey, admin, 0n);
       const ownerWrongAta = createAtaAndMint(svm, owner, wrongMint, owner.publicKey, admin, 0n);
 
@@ -495,8 +548,8 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
       const rec0 = pda([Buffer.from("lock"), owner.publicKey.toBuffer(), lpMint.toBuffer(), u64Le(1n)], LOCK_PROGRAM_ID);
       const vault0 = pda([Buffer.from("vault"), rec0.toBuffer()], LOCK_PROGRAM_ID);
 
-      // Lock tier 0 (420s)
-      assertTxOk(
+      // Mismatched / fake pool must be rejected
+      assertTxFail(
         sendTx(
           svm,
           [
@@ -507,6 +560,38 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
                 { pubkey: lockCfg, isSigner: false, isWritable: false },
                 { pubkey: treasury.publicKey, isSigner: false, isWritable: true },
                 { pubkey: dummyPool, isSigner: false, isWritable: false },
+                { pubkey: lpMint, isSigner: false, isWritable: false },
+                { pubkey: ownerLp, isSigner: false, isWritable: true },
+                { pubkey: rec0, isSigner: false, isWritable: true },
+                { pubkey: vault0, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: lockIxCoder.encode("lock", {
+                tier: 0,
+                amount: new BN(400_000_000),
+                nonce: new BN(1),
+                max_fee_lamports: new BN(5_000_000),
+              }),
+            }),
+          ],
+          [owner]
+        ),
+        "lock_fake_pool_fails"
+      );
+
+      // Lock tier 0 (420s) with real pool
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: LOCK_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: lockCfg, isSigner: false, isWritable: false },
+                { pubkey: treasury.publicKey, isSigner: false, isWritable: true },
+                { pubkey: pool, isSigner: false, isWritable: false },
                 { pubkey: lpMint, isSigner: false, isWritable: false },
                 { pubkey: ownerLp, isSigner: false, isWritable: true },
                 { pubkey: rec0, isSigner: false, isWritable: true },
@@ -535,8 +620,11 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
             new TransactionInstruction({
               programId: LOCK_PROGRAM_ID,
               keys: [
-                { pubkey: owner.publicKey, isSigner: true, isWritable: false },
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: lockCfg, isSigner: false, isWritable: false },
+                { pubkey: treasury.publicKey, isSigner: false, isWritable: true },
                 { pubkey: rec0, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
               ],
               data: lockIxCoder.encode("extend", { new_tier: 0 }),
             }),
@@ -569,15 +657,15 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
       assertTxFail(sendTx(svm, [unlockIx(attacker, rec0, vault0, lpMint, attackerLp)], [attacker]), "unlock_wrong_owner");
       assertTxFail(sendTx(svm, [unlockIx(owner, rec0, vault0, wrongMint, ownerWrongAta)], [owner]), "unlock_wrong_mint");
       assertTxOk(sendTx(svm, [unlockIx(owner, rec0, vault0, lpMint, ownerLp)], [owner]), "unlock_exact_ts");
-      expect(tokenBalance(svm, ownerLp)).to.equal(1_000_000_000n);
+      expect(tokenBalance(svm, ownerLp)).to.equal(initialOwnerLp);
 
       // Double unlock rejected
       assertTxFail(sendTx(svm, [unlockIx(owner, rec0, vault0, lpMint, ownerLp)], [owner]), "double_unlock_fails");
 
-      // Tier 5 forever lock
+      // Tier 5 forever lock: 1x max_fee_lamports fails (2x premium required), 2x succeeds
       const rec5 = pda([Buffer.from("lock"), owner.publicKey.toBuffer(), lpMint.toBuffer(), u64Le(2n)], LOCK_PROGRAM_ID);
       const vault5 = pda([Buffer.from("vault"), rec5.toBuffer()], LOCK_PROGRAM_ID);
-      assertTxOk(
+      assertTxFail(
         sendTx(
           svm,
           [
@@ -587,7 +675,7 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
                 { pubkey: owner.publicKey, isSigner: true, isWritable: true },
                 { pubkey: lockCfg, isSigner: false, isWritable: false },
                 { pubkey: treasury.publicKey, isSigner: false, isWritable: true },
-                { pubkey: dummyPool, isSigner: false, isWritable: false },
+                { pubkey: pool, isSigner: false, isWritable: false },
                 { pubkey: lpMint, isSigner: false, isWritable: false },
                 { pubkey: ownerLp, isSigner: false, isWritable: true },
                 { pubkey: rec5, isSigner: false, isWritable: true },
@@ -600,6 +688,37 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
                 amount: new BN(100_000_000),
                 nonce: new BN(2),
                 max_fee_lamports: new BN(5_000_000),
+              }),
+            }),
+          ],
+          [owner]
+        ),
+        "lock_tier_5_requires_2x_fee"
+      );
+
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: LOCK_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: lockCfg, isSigner: false, isWritable: false },
+                { pubkey: treasury.publicKey, isSigner: false, isWritable: true },
+                { pubkey: pool, isSigner: false, isWritable: false },
+                { pubkey: lpMint, isSigner: false, isWritable: false },
+                { pubkey: ownerLp, isSigner: false, isWritable: true },
+                { pubkey: rec5, isSigner: false, isWritable: true },
+                { pubkey: vault5, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: lockIxCoder.encode("lock", {
+                tier: 5,
+                amount: new BN(100_000_000),
+                nonce: new BN(2),
+                max_fee_lamports: new BN(10_000_000),
               }),
             }),
           ],

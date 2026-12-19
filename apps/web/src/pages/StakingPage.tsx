@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
+import { useWalletModal } from '@solana/wallet-adapter-react-ui';
 import { PublicKey } from '@solana/web3.js';
 import { getMint } from '@solana/spl-token';
 import {
@@ -10,6 +11,7 @@ import {
   type StakePoolDto,
   type UserStakeDto,
 } from '@juice-clone/sdk';
+import { Wallet } from 'lucide-react';
 import { getStakePools, getStakePositions } from '../lib/api';
 import {
   fetchOnChainStakePoolMath,
@@ -18,13 +20,29 @@ import {
   sendAndConfirmWalletTx,
   type WalletBalances,
 } from '../lib/chain';
-import { formatDurationSecs, formatUnits, formatUsd, parseUnits, shortenAddress } from '../lib/format';
+import { formatUnits, formatUsd, parseUnits, shortenAddress } from '../lib/format';
 import { AddressPill } from '../components/AddressPill';
+import { PairIcons } from '../components/TokenIcon';
+import { Stat } from '../components/Stat';
+import { Badge } from '../components/Badge';
+import { Countdown } from '../components/Countdown';
+import { StakingSkeleton } from '../components/Skeleton';
+import { EmptyState } from '../components/EmptyState';
 import { useToast } from '../context/ToastContext';
+
+function computePoolApr(pool: StakePoolDto, stakeDecimals: number, rewardDecimals: number): number | null {
+  if (pool.aprPct != null) return pool.aprPct;
+  if (!pool.rewardRateScaled || pool.totalStaked.amount === '0') return null;
+  const totalStaked = Number(pool.totalStaked.amount) / 10 ** stakeDecimals;
+  const ratePerSec = Number(pool.rewardRateScaled) / 1e12 / 10 ** rewardDecimals;
+  if (totalStaked <= 0 || ratePerSec <= 0) return null;
+  return ((ratePerSec * 31_536_000) / totalStaked) * 100;
+}
 
 export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
   const { connection } = useConnection();
   const wallet = useWallet();
+  const { setVisible } = useWalletModal();
   const { pushToast } = useToast();
 
   const [pools, setPools] = useState<StakePoolDto[]>([]);
@@ -38,20 +56,16 @@ export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [amountByPool, setAmountByPool] = useState<Record<string, string>>({});
+  const [selectedPoolAddr, setSelectedPoolAddr] = useState<string>('');
+  const [amountStr, setAmountStr] = useState<string>('');
+  const [actionMode, setActionMode] = useState<'stake' | 'unstake'>('stake');
   const [mintDecimals, setMintDecimals] = useState<Record<string, number>>({});
   const mintDecimalsRef = useRef<Record<string, number>>({});
   const [busyPool, setBusyPool] = useState<string | null>(null);
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
 
   function getMintDecimals(mint: string): number {
     return mintDecimals[mint] ?? balances?.tokens.get(mint)?.decimals ?? 9;
   }
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 5000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const loadData = useCallback(async () => {
     try {
@@ -60,6 +74,10 @@ export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
       setTotals({
         usd: poolsRes.totals.stakedValue.usd,
         stakers: poolsRes.totals.stakers,
+      });
+      setSelectedPoolAddr((prev) => {
+        if (prev && poolsRes.pools.some((p) => p.address === prev)) return prev;
+        return poolsRes.pools[0]?.address ?? '';
       });
       setError(null);
 
@@ -132,18 +150,36 @@ export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
     loadData();
   }, [loadData, lastStreamTick]);
 
-  async function handleStake(pool: StakePoolDto) {
-    if (!wallet.publicKey) return;
-    const stakeDecimals = getMintDecimals(pool.stakeMint);
-    const raw = parseUnits(amountByPool[pool.address] || '', stakeDecimals);
-    const walletStakeBal = balances?.tokens.get(pool.stakeMint)?.amount ?? 0n;
-    if (!raw || raw <= 0n || raw > walletStakeBal) return;
-    setBusyPool(pool.address);
+  const selectedPool = useMemo(
+    () => pools.find((p) => p.address === selectedPoolAddr) ?? pools[0] ?? null,
+    [pools, selectedPoolAddr],
+  );
+  const selectedPos = useMemo(
+    () => (selectedPool ? positions.find((pos) => pos.pool === selectedPool.address) : undefined),
+    [positions, selectedPool],
+  );
+
+  const stakeDecimals = selectedPool ? getMintDecimals(selectedPool.stakeMint) : 9;
+  const rewardDecimals = selectedPool ? getMintDecimals(selectedPool.rewardMint) : 9;
+  const selectedStakedRaw = selectedPos ? BigInt(selectedPos.amount) : 0n;
+  const selectedRewardsRaw = selectedPool
+    ? pendingMap[selectedPool.address] ?? BigInt(selectedPos?.rewardsOwed ?? '0')
+    : 0n;
+  const selectedWalletStakeBal = selectedPool
+    ? balances?.tokens.get(selectedPool.stakeMint)?.amount ?? 0n
+    : 0n;
+  const selectedApr = selectedPool ? computePoolApr(selectedPool, stakeDecimals, rewardDecimals) : null;
+
+  async function handleStake() {
+    if (!wallet.publicKey || !selectedPool) return;
+    const raw = parseUnits(amountStr, stakeDecimals);
+    if (!raw || raw <= 0n || raw > selectedWalletStakeBal) return;
+    setBusyPool(selectedPool.address);
     try {
       const tx = buildStakeTx({
         owner: wallet.publicKey,
-        stakePool: new PublicKey(pool.address),
-        stakeMint: new PublicKey(pool.stakeMint),
+        stakePool: new PublicKey(selectedPool.address),
+        stakeMint: new PublicKey(selectedPool.stakeMint),
         amount: raw,
       });
       const sig = await sendAndConfirmWalletTx(connection, wallet, tx);
@@ -153,7 +189,7 @@ export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
         detail: `Staked ${formatUnits(raw, stakeDecimals, 4)} tokens.`,
         txSignature: sig,
       });
-      setAmountByPool((m) => ({ ...m, [pool.address]: '' }));
+      setAmountStr('');
       await loadData();
     } catch (err) {
       pushToast({
@@ -166,18 +202,16 @@ export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
     }
   }
 
-  async function handleUnstake(pool: StakePoolDto, userPos?: UserStakeDto) {
-    if (!wallet.publicKey) return;
-    const stakeDecimals = getMintDecimals(pool.stakeMint);
-    const stakedBal = userPos ? BigInt(userPos.amount) : 0n;
-    const raw = parseUnits(amountByPool[pool.address] || '', stakeDecimals);
-    if (!raw || raw <= 0n || raw > stakedBal) return;
-    setBusyPool(pool.address);
+  async function handleUnstake() {
+    if (!wallet.publicKey || !selectedPool) return;
+    const raw = parseUnits(amountStr, stakeDecimals);
+    if (!raw || raw <= 0n || raw > selectedStakedRaw) return;
+    setBusyPool(selectedPool.address);
     try {
       const tx = buildUnstakeTx({
         owner: wallet.publicKey,
-        stakePool: new PublicKey(pool.address),
-        stakeMint: new PublicKey(pool.stakeMint),
+        stakePool: new PublicKey(selectedPool.address),
+        stakeMint: new PublicKey(selectedPool.stakeMint),
         amount: raw,
       });
       const sig = await sendAndConfirmWalletTx(connection, wallet, tx);
@@ -187,7 +221,7 @@ export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
         detail: `Unstaked ${formatUnits(raw, stakeDecimals, 4)} tokens.`,
         txSignature: sig,
       });
-      setAmountByPool((m) => ({ ...m, [pool.address]: '' }));
+      setAmountStr('');
       await loadData();
     } catch (err) {
       pushToast({
@@ -200,14 +234,14 @@ export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
     }
   }
 
-  async function handleClaim(pool: StakePoolDto) {
-    if (!wallet.publicKey) return;
-    setBusyPool(pool.address);
+  async function handleClaim() {
+    if (!wallet.publicKey || !selectedPool) return;
+    setBusyPool(selectedPool.address);
     try {
       const tx = buildClaimRewardsTx({
         owner: wallet.publicKey,
-        stakePool: new PublicKey(pool.address),
-        rewardMint: new PublicKey(pool.rewardMint),
+        stakePool: new PublicKey(selectedPool.address),
+        rewardMint: new PublicKey(selectedPool.rewardMint),
       });
       const sig = await sendAndConfirmWalletTx(connection, wallet, tx);
       pushToast({
@@ -228,238 +262,243 @@ export function StakingPage({ lastStreamTick }: { lastStreamTick: number }) {
     }
   }
 
+  if (loading && pools.length === 0) {
+    return <StakingSkeleton />;
+  }
+
+  const parsedInput = parseUnits(amountStr, stakeDecimals);
+  const maxForMode = actionMode === 'stake' ? selectedWalletStakeBal : selectedStakedRaw;
+  const invalidAmount = !parsedInput || parsedInput <= 0n || parsedInput > maxForMode;
+
   return (
-    <div className="mx-auto max-w-[1320px] px-4 py-8 sm:px-6 space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-1)]">
-            Staking Farms
-          </h1>
-          <p className="mt-1.5 text-sm text-[var(--text-2)]">
-            Stake LP or single-sided tokens to earn streaming Devnet rewards from{' '}
-            <code className="num text-[var(--brand)]">juice_staking</code>.
-          </p>
+    <div className="mx-auto max-w-[1600px] px-4 py-4 space-y-3">
+      {/* Top: Your Position Card */}
+      <section className="surface-card p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-2.5">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-[var(--text-1)]">
+              Staking Dashboard
+            </h1>
+            <p className="text-xs text-[var(--text-3)]">
+              {selectedPool
+                ? `Selected Pool: ${shortenAddress(selectedPool.address, 6, 4)} · Total Stakers: ${totals.stakers}`
+                : `Total Stakers: ${totals.stakers} · Global TVL: ${formatUsd(totals.usd)}`}
+            </p>
+          </div>
+          {selectedPool && (
+            <Badge variant={selectedPool.paused ? 'offline' : 'live'}>
+              {selectedPool.paused ? 'PAUSED' : 'STREAMING'}
+            </Badge>
+          )}
         </div>
 
-        <dl className="flex gap-3">
-          <div className="rounded-lg border border-[var(--line)] bg-[var(--ink-1)] px-4 py-2 text-xs">
-            <dt className="text-[var(--text-3)]">Active Farms</dt>
-            <dd className="mt-0.5 text-base font-bold num text-[var(--text-1)]">{pools.length}</dd>
-          </div>
-          <div className="rounded-lg border border-[var(--line)] bg-[var(--ink-1)] px-4 py-2 text-xs">
-            <dt className="text-[var(--text-3)]">Total Stakers</dt>
-            <dd className="mt-0.5 text-base font-bold num text-[var(--text-1)]">
-              {totals.stakers}
-            </dd>
-          </div>
-          <div className="rounded-lg border border-[var(--line)] bg-[var(--ink-1)] px-4 py-2 text-xs">
-            <dt className="text-[var(--text-3)]">Staked TVL</dt>
-            <dd className="mt-0.5 text-base font-bold num text-[var(--brand)]">
-              {totals.usd != null ? formatUsd(totals.usd) : '–'}
-            </dd>
-          </div>
-        </dl>
-      </header>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <Stat
+            label="Your Amount Staked"
+            value={
+              wallet.connected && selectedPool
+                ? formatUnits(selectedStakedRaw, stakeDecimals, 4)
+                : '—'
+            }
+            sub={selectedPool ? `Mint ${shortenAddress(selectedPool.stakeMint, 4, 3)}` : undefined}
+          />
+          <Stat
+            label="Your Rewards Owed"
+            value={
+              wallet.connected && selectedPool
+                ? formatUnits(selectedRewardsRaw, rewardDecimals, 6)
+                : '—'
+            }
+            sub={selectedPool ? `Reward ${shortenAddress(selectedPool.rewardMint, 4, 3)}` : undefined}
+          />
+          <Stat
+            label="Estimated Pool APR"
+            value={selectedApr != null ? `${selectedApr.toFixed(1)}%` : '—'}
+            sub={totals.usd != null ? `TVL ${formatUsd(totals.usd)}` : undefined}
+          />
+        </div>
+      </section>
 
-      {loading ? (
-        <div className="surface-panel p-12 text-center text-sm text-[var(--text-3)]">
-          Loading staking pools…
+      {error && (
+        <div className="rounded border border-[var(--down)]/40 bg-[var(--down-wash)] px-3 py-2 text-xs text-[var(--down)]">
+          {error}
         </div>
-      ) : error ? (
-        <div className="surface-panel p-8 text-center text-sm text-[var(--down)]">{error}</div>
-      ) : pools.length === 0 ? (
-        <div className="surface-panel p-12 text-center space-y-2">
-          <p className="text-sm font-semibold text-[var(--text-2)]">No staking farms deployed yet</p>
-          <p className="text-xs text-[var(--text-3)]">
-            Staking pools initialized on Devnet will appear here automatically.
-          </p>
-        </div>
+      )}
+
+      {/* Middle: Pool Selector Table */}
+      {pools.length === 0 ? (
+        <EmptyState
+          kind="no-positions"
+          title="No staking pools deployed"
+          description="Initialize a staking pool via juice_staking to start streaming rewards."
+        />
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {pools.map((pool) => {
-            const userPos = positions.find((pos) => pos.pool === pool.address);
-            const walletStakeToken = balances?.tokens.get(pool.stakeMint);
-            const walletStakeBal = walletStakeToken?.amount ?? 0n;
-            const stakeDecimals = getMintDecimals(pool.stakeMint);
-            const walletStakeDecimals = walletStakeToken?.decimals ?? stakeDecimals;
-            const rewardDecimals = getMintDecimals(pool.rewardMint);
-            const stakedBal = userPos ? BigInt(userPos.amount) : 0n;
-            const inputStr = amountByPool[pool.address] || '';
-            const parsedAmount = parseUnits(inputStr, stakeDecimals);
-            const validAmount = parsedAmount != null && parsedAmount > 0n;
-            const invalidTypedAmount = inputStr.trim().length > 0 && !validAmount;
-            const canStake =
-              Boolean(wallet.publicKey) &&
-              !pool.paused &&
-              busyPool !== pool.address &&
-              validAmount &&
-              parsedAmount <= walletStakeBal;
-            const canUnstake =
-              Boolean(wallet.publicKey) &&
-              busyPool !== pool.address &&
-              validAmount &&
-              parsedAmount <= stakedBal;
-            const pending =
-              pendingMap[pool.address] ?? (userPos ? BigInt(userPos.rewardsOwed) : 0n);
-            const timeRemaining =
-              pool.periodFinishTs > nowSec ? formatDurationSecs(pool.periodFinishTs - nowSec) : 'Ended';
+        <section className="surface-card overflow-hidden">
+          <div className="border-b border-[var(--line)] bg-[var(--ink-1)] px-3 py-2 flex items-center justify-between">
+            <span className="text-[11px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+              Select Staking Pool ({pools.length})
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead className="bg-[var(--ink-1)] border-b border-[var(--line)]">
+                <tr className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                  <th className="py-2 pl-3 pr-2">Pool</th>
+                  <th className="py-2 px-2">Stake / Reward</th>
+                  <th className="py-2 px-2 text-right">Total Staked</th>
+                  <th className="py-2 px-2 text-right">APR</th>
+                  <th className="py-2 px-2 text-right">Stakers</th>
+                  <th className="py-2 px-2 text-right">Your Stake</th>
+                  <th className="py-2 pl-2 pr-3 text-right">Period Ends</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[var(--line)]">
+                {pools.map((p) => {
+                  const sDec = getMintDecimals(p.stakeMint);
+                  const rDec = getMintDecimals(p.rewardMint);
+                  const apr = computePoolApr(p, sDec, rDec);
+                  const pos = positions.find((x) => x.pool === p.address);
+                  const selected = selectedPool?.address === p.address;
 
-            return (
-              <section key={pool.address} className="surface-panel p-5 space-y-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="rounded bg-[var(--brand-wash)] px-2 py-0.5 text-[11px] font-bold uppercase text-[var(--brand)]">
-                        {pool.kind} farm
-                      </span>
-                      {pool.paused && (
-                        <span className="rounded bg-[var(--warn-wash)] px-2 py-0.5 text-[11px] font-bold text-[var(--warn)]">
-                          Paused
-                        </span>
-                      )}
-                    </div>
-                    <h2 className="mt-2 text-base font-bold text-[var(--text-1)]">
-                      Stake {shortenAddress(pool.stakeMint)} → Earn {shortenAddress(pool.rewardMint)}
-                    </h2>
-                    <div className="mt-1">
-                      <AddressPill address={pool.address} />
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-xs text-[var(--text-3)]">APR</span>
-                    <div className="text-lg font-extrabold num text-[var(--brand)]">
-                      {pool.aprPct != null ? `${pool.aprPct.toFixed(1)}%` : '–'}
-                    </div>
-                  </div>
-                </div>
-
-                <dl className="grid grid-cols-3 gap-3 rounded-lg border border-[var(--line)] bg-[var(--ink-2)]/60 p-3 text-xs">
-                  <div>
-                    <dt className="text-[var(--text-3)]">Total Staked</dt>
-                    <dd className="mt-0.5 num font-semibold text-[var(--text-1)]">
-                      {formatUnits(pool.totalStaked.amount, stakeDecimals, 4)}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[var(--text-3)]">Stakers</dt>
-                    <dd className="mt-0.5 num font-semibold text-[var(--text-1)]">
-                      {pool.stakers}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt className="text-[var(--text-3)]">Emission</dt>
-                    <dd className="mt-0.5 num font-semibold text-[var(--text-2)]">
-                      {timeRemaining}
-                    </dd>
-                  </div>
-                </dl>
-
-                {wallet.publicKey && (
-                  <div className="grid grid-cols-2 gap-3 rounded-lg border border-[var(--line)] bg-[var(--ink-2)] p-3 text-xs">
-                    <div>
-                      <span className="text-[var(--text-3)]">Your Staked</span>
-                      <div className="mt-0.5 num font-bold text-[var(--text-1)]">
-                        {stakedBal > 0n ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setAmountByPool((m) => ({
-                                ...m,
-                                [pool.address]: formatUnits(
-                                  stakedBal,
-                                  stakeDecimals,
-                                  stakeDecimals,
-                                ).replace(/,/g, ''),
-                              }))
-                            }
-                            className="hover:text-[var(--brand)]"
-                          >
-                            {formatUnits(stakedBal, stakeDecimals, 4)}
-                          </button>
-                        ) : (
-                          '0'
-                        )}
-                      </div>
-                    </div>
-                    <div>
-                      <span className="text-[var(--text-3)]">Pending Rewards</span>
-                      <div className="mt-0.5 num font-bold text-[var(--brand)]">
-                        {formatUnits(pending, rewardDecimals, 6)}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-2.5">
-                  <div className="flex justify-between text-xs text-[var(--text-3)]">
-                    <span>Amount</span>
-                    {wallet.publicKey && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setAmountByPool((m) => ({
-                            ...m,
-                            [pool.address]: formatUnits(
-                              walletStakeBal,
-                              walletStakeDecimals,
-                              walletStakeDecimals,
-                            ).replace(/,/g, ''),
-                          }))
-                        }
-                        className="num text-[var(--text-2)] hover:text-[var(--brand)]"
-                      >
-                        Wallet: {formatUnits(walletStakeBal, walletStakeDecimals, 4)}
-                      </button>
-                    )}
-                  </div>
-                  <input
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="0.00"
-                    value={amountByPool[pool.address] || ''}
-                    onChange={(e) =>
-                      setAmountByPool((m) => ({ ...m, [pool.address]: e.target.value }))
-                    }
-                    className="num w-full rounded-lg border border-[var(--line-strong)] bg-[var(--ink-2)] px-3 py-2 text-sm text-[var(--text-1)] focus:border-[var(--brand-line)] focus:outline-none"
-                  />
-
-                  {invalidTypedAmount && (
-                    <p className="text-xs text-[var(--warn)]">
-                      Enter a valid positive amount.
-                    </p>
-                  )}
-
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      disabled={!canStake}
-                      onClick={() => handleStake(pool)}
-                      className="rounded-lg bg-[var(--brand)] py-2 text-xs font-bold text-[var(--on-brand)] hover:bg-[var(--brand-hi)] disabled:opacity-40"
+                  return (
+                    <tr
+                      key={p.address}
+                      onClick={() => setSelectedPoolAddr(p.address)}
+                      className={`h-9 cursor-pointer transition-colors ${
+                        selected ? 'bg-[var(--brand-wash)]' : 'hover:bg-[var(--ink-2)]/70'
+                      }`}
                     >
-                      Stake
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!canUnstake}
-                      onClick={() => handleUnstake(pool, userPos)}
-                      className="rounded-lg border border-[var(--line-strong)] bg-[var(--ink-2)] py-2 text-xs font-semibold text-[var(--text-1)] hover:bg-[var(--ink-3)] disabled:opacity-40"
-                    >
-                      Unstake
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!wallet.publicKey || busyPool === pool.address || pending <= 0n}
-                      onClick={() => handleClaim(pool)}
-                      className="rounded-lg border border-[var(--brand-line)] bg-[var(--brand-wash)] py-2 text-xs font-bold text-[var(--brand)] hover:bg-[var(--brand)] hover:text-[var(--on-brand)] disabled:opacity-40"
-                    >
-                      Claim
-                    </button>
-                  </div>
-                </div>
-              </section>
-            );
-          })}
-        </div>
+                      <td className="pl-3 pr-2">
+                        <div className="flex items-center gap-2">
+                          <PairIcons
+                            baseSymbol={shortenAddress(p.stakeMint, 3, 0)}
+                            baseMint={p.stakeMint}
+                            quoteSymbol={shortenAddress(p.rewardMint, 3, 0)}
+                            quoteMint={p.rewardMint}
+                            size={22}
+                            sideBySide
+                          />
+                          <AddressPill address={p.address} />
+                        </div>
+                      </td>
+                      <td className="px-2 font-num text-[var(--text-2)]">
+                        {shortenAddress(p.stakeMint, 4, 3)} → {shortenAddress(p.rewardMint, 4, 3)}
+                      </td>
+                      <td className="px-2 text-right font-num text-[var(--text-1)]">
+                        {formatUnits(p.totalStaked.amount, sDec, 4)}
+                      </td>
+                      <td className="px-2 text-right font-num font-semibold text-[var(--brand)]">
+                        {apr != null ? `${apr.toFixed(1)}%` : '—'}
+                      </td>
+                      <td className="px-2 text-right font-num text-[var(--text-2)]">
+                        {p.stakers}
+                      </td>
+                      <td className="px-2 text-right font-num text-[var(--text-1)]">
+                        {pos ? formatUnits(pos.amount, sDec, 4) : '0.0000'}
+                      </td>
+                      <td className="pl-2 pr-3 text-right">
+                        <Countdown to={p.periodFinishTs} />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {/* Bottom: Claim / Stake / Unstake Action Card */}
+      {selectedPool && (
+        <section className="surface-card p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-2.5">
+            <div className="inline-flex rounded border border-[var(--line)] bg-[var(--ink-0)] p-0.5">
+              <button
+                type="button"
+                onClick={() => setActionMode('stake')}
+                className={`rounded px-3 py-1 text-xs font-bold cursor-pointer ${
+                  actionMode === 'stake'
+                    ? 'bg-[var(--brand)] text-[var(--on-brand)]'
+                    : 'text-[var(--text-3)] hover:text-[var(--text-1)]'
+                }`}
+              >
+                Stake
+              </button>
+              <button
+                type="button"
+                onClick={() => setActionMode('unstake')}
+                className={`rounded px-3 py-1 text-xs font-bold cursor-pointer ${
+                  actionMode === 'unstake'
+                    ? 'bg-[var(--brand)] text-[var(--on-brand)]'
+                    : 'text-[var(--text-3)] hover:text-[var(--text-1)]'
+                }`}
+              >
+                Unstake
+              </button>
+            </div>
+
+            <div className="flex items-center gap-3 text-xs">
+              <span className="text-[var(--text-3)]">
+                Available:{' '}
+                <strong className="font-num text-[var(--text-1)]">
+                  {formatUnits(maxForMode, stakeDecimals, 4)}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setAmountStr(formatUnits(maxForMode, stakeDecimals, stakeDecimals))}
+                className="rounded border border-[var(--line)] bg-[var(--ink-2)] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand)] cursor-pointer"
+              >
+                MAX
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_auto] gap-2.5 items-center">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={amountStr}
+              onChange={(e) => setAmountStr(e.target.value)}
+              placeholder={`Enter ${actionMode} amount...`}
+              className="h-9 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-3 font-num text-sm text-[var(--text-1)] focus:border-[var(--brand)] focus:outline-none"
+            />
+
+            {!wallet.connected ? (
+              <button
+                type="button"
+                onClick={() => setVisible(true)}
+                className="h-9 inline-flex items-center justify-center gap-1.5 rounded bg-[var(--brand)] px-4 text-xs font-bold text-[var(--on-brand)] cursor-pointer"
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                <span>Connect Wallet</span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={busyPool === selectedPool.address || invalidAmount}
+                  onClick={actionMode === 'stake' ? handleStake : handleUnstake}
+                  className="h-9 rounded bg-[var(--brand)] px-5 text-xs font-bold text-[var(--on-brand)] hover:bg-[var(--brand-hi)] disabled:opacity-40 cursor-pointer"
+                >
+                  {busyPool === selectedPool.address
+                    ? 'Confirming...'
+                    : actionMode === 'stake'
+                      ? 'Stake Tokens'
+                      : 'Unstake Tokens'}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyPool === selectedPool.address || selectedRewardsRaw <= 0n}
+                  onClick={handleClaim}
+                  className="h-9 rounded border border-[var(--brand-line)] bg-[var(--brand-wash)] px-4 text-xs font-bold text-[var(--brand)] hover:bg-[var(--brand)] hover:text-[var(--on-brand)] disabled:opacity-40 cursor-pointer"
+                >
+                  Claim {formatUnits(selectedRewardsRaw, rewardDecimals, 4)}
+                </button>
+              </>
+            )}
+          </div>
+        </section>
       )}
     </div>
   );

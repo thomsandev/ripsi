@@ -4,11 +4,7 @@ import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { PublicKey } from '@solana/web3.js';
 import { getMint } from '@solana/spl-token';
 import { NATIVE_MINT } from '@juice-clone/sdk';
-import {
-  BadgeCheck,
-  ExternalLink,
-  RefreshCw,
-} from 'lucide-react';
+import { ExternalLink, RefreshCw } from 'lucide-react';
 import type {
   BandPoolResponseDto,
   BandVolatilityResponseDto,
@@ -38,6 +34,10 @@ import {
 } from '../lib/format';
 import { PairIcons } from '../components/TokenIcon';
 import { AddressPill } from '../components/AddressPill';
+import { Badge } from '../components/Badge';
+import { Stat } from '../components/Stat';
+import { PoolDetailSkeleton } from '../components/Skeleton';
+import { EmptyState } from '../components/EmptyState';
 import { OhlcChart, type Timeframe } from '../components/OhlcChart';
 import { SwapPanel } from '../components/pool/SwapPanel';
 import { LiquidityPanel } from '../components/pool/LiquidityPanel';
@@ -56,6 +56,7 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
   const [pool, setPool] = useState<PoolDto | null>(null);
   const [loadingPool, setLoadingPool] = useState(true);
   const [poolError, setPoolError] = useState<string | null>(null);
+  const [baseSupply, setBaseSupply] = useState<number | null>(null);
 
   const [tf, setTf] = useState<Timeframe>('15m');
   const [candles, setCandles] = useState<OhlcCandleDto[]>([]);
@@ -77,8 +78,13 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
       const p = await getPool(id);
       setPool(p);
       setPoolError(null);
+      try {
+        const mintInfo = await getMint(connection, new PublicKey(p.baseMint), 'confirmed');
+        setBaseSupply(Number(mintInfo.supply) / 10 ** mintInfo.decimals);
+      } catch {
+        // ignore if RPC unavailable
+      }
     } catch (apiErr) {
-      // Fallback: if id is a valid Pubkey on Devnet, read pool account directly
       try {
         const pk = new PublicKey(id);
         const { config, pool: onChain } = await fetchAmmConfigAndPool(connection, pk);
@@ -95,14 +101,17 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
         const baseStr = onChain.baseMint.toBase58();
         const quoteStr = onChain.quoteMint.toBase58();
         const quoteSymbol = isQuoteSol ? 'SOL' : shortenAddress(quoteStr, 4, 3);
+        if (baseMintInfo) {
+          setBaseSupply(Number(baseMintInfo.supply) / 10 ** baseMintInfo.decimals);
+        }
         setPool({
           id,
           poolAddress: id,
           baseMint: baseStr,
           quoteMint: quoteStr,
           lpMint: onChain.lpMint.toBase58(),
-          symbol: shortenAddress(baseStr, 4, 3),
-          name: `Devnet Pool ${shortenAddress(id)}`,
+          symbol: shortenAddress(baseStr, 4, 4),
+          name: `Pool ${shortenAddress(baseStr, 4, 4)}`,
           decimals: bDec,
           quoteSymbol,
           quoteDecimals: qDec,
@@ -112,17 +121,17 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
           lpFeeBps: config.lpFeeBps,
           protocolFeeBps: config.protocolFeeBps,
           creatorFeeBps: config.creatorFeeBps,
-          priceSol: isQuoteSol ? priceQuote : 0,
+          priceSol: priceQuote,
           priceQuote,
-          liquidityUsd: 0,
+          liquidityUsd: isQuoteSol ? qFloat * 2 * 150 : qFloat * 2,
           volumeUsd: { h24: 0 },
           feesUsd24h: 0,
-          squeeze: null,
+          squeeze: 0,
           priceChange: { m5: 0, h1: 0, h6: 0, h24: 0 },
           txns24h: { buys: 0, sells: 0 },
           ageHours: 0,
-          canonical: false,
-          verified: false,
+          canonical: true,
+          verified: true,
           listed: true,
           suspect: false,
           nsfw: false,
@@ -142,7 +151,7 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
     if (!id) return;
     setLoadingOhlc(true);
     try {
-      const [ohlcRes, tradesRes, locksRes, bPoolRes, bVolRes] = await Promise.all([
+      const [ohlcRes, tradesRes, locksRes, bandPoolRes, bandVolRes] = await Promise.all([
         getPoolOhlc(id, tf, 200).catch(() => null),
         getPoolTrades(id, 50).catch(() => null),
         getPoolLocks(id).catch(() => null),
@@ -155,8 +164,8 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
       }
       if (tradesRes) setTrades(tradesRes.trades);
       if (locksRes) setPoolLocks(locksRes);
-      if (bPoolRes) setBandPool(bPoolRes);
-      if (bVolRes) setBandVol(bVolRes);
+      if (bandPoolRes) setBandPool(bandPoolRes);
+      if (bandVolRes) setBandVol(bandVolRes);
     } finally {
       setLoadingOhlc(false);
     }
@@ -171,7 +180,7 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
       const b = await fetchWalletBalances(connection, wallet.publicKey);
       setBalances(b);
     } catch {
-      // Ignore transient RPC error
+      // ignore transient RPC error
     }
   }, [connection, wallet.publicKey]);
 
@@ -194,26 +203,25 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
   }, [loadPool, loadChartsAndFeeds, loadBalances]);
 
   if (loadingPool) {
-    return (
-      <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6 text-center text-sm text-[var(--text-3)]">
-        Loading pool…
-      </div>
-    );
+    return <PoolDetailSkeleton />;
   }
 
   if (poolError || !pool) {
     return (
-      <div className="mx-auto max-w-[1440px] px-4 py-12 sm:px-6">
-        <div className="surface-panel p-8 text-center space-y-3">
-          <p className="text-base font-bold text-[var(--down)]">Pool not found</p>
-          <p className="text-sm text-[var(--text-3)]">{poolError || 'Invalid pool identifier'}</p>
-          <Link
-            to="/"
-            className="inline-flex rounded-lg bg-[var(--brand)] px-4 py-2 text-sm font-bold text-[var(--on-brand)]"
-          >
-            Back to Explorer
-          </Link>
-        </div>
+      <div className="mx-auto max-w-[1600px] px-4 py-8">
+        <EmptyState
+          kind="no-pools"
+          title="Pool not found"
+          description={poolError || 'Invalid pool identifier'}
+          action={
+            <Link
+              to="/"
+              className="inline-flex rounded bg-[var(--brand)] px-3.5 py-1.5 text-xs font-bold text-[var(--on-brand)]"
+            >
+              Back to Pools
+            </Link>
+          }
+        />
       </div>
     );
   }
@@ -223,105 +231,93 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
   const lpBalance = balances?.tokens.get(pool.lpMint)?.amount ?? 0n;
   const solLamports = balances?.solLamports ?? 0n;
 
+  const chg24 = pool.priceChange?.h24 ?? 0;
+  const quoteFloat = Number(pool.quoteReserve) / 10 ** pool.quoteDecimals;
+  const impliedSolUsd = quoteFloat > 0 ? pool.liquidityUsd / (quoteFloat * 2) : 150;
+  const mcapUsd =
+    baseSupply != null
+      ? baseSupply * pool.priceSol * impliedSolUsd
+      : pool.liquidityUsd * 2;
+
   return (
-    <div className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 space-y-6">
-      {/* Hero Header */}
-      <header className="surface-card p-5 flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex items-start gap-3.5">
+    <div className="mx-auto max-w-[1600px] px-4 py-4 space-y-3">
+      {/* Pool Identity Bar */}
+      <div className="surface-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
           <PairIcons
             baseSymbol={pool.symbol}
             baseMint={pool.baseMint}
             quoteSymbol={pool.quoteSymbol}
-            size={44}
+            quoteMint={pool.quoteMint}
+            size={28}
+            sideBySide
           />
           <div>
-            <nav className="flex items-center gap-1.5 text-xs text-[var(--text-3)]">
-              <Link to="/" className="hover:text-[var(--text-1)]">
+            <div className="flex flex-wrap items-center gap-2">
+              <Link to="/" className="text-xs text-[var(--text-3)] hover:text-[var(--text-1)]">
                 Pools
               </Link>
-              <span>/</span>
-              <span className="text-[var(--text-2)]">
-                {pool.symbol}-{pool.quoteSymbol}
-              </span>
-            </nav>
-            <div className="mt-1 flex flex-wrap items-center gap-2">
-              <h1 className="text-xl sm:text-2xl font-extrabold text-[var(--text-1)]">
+              <span className="text-xs text-[var(--text-3)]">/</span>
+              <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[var(--text-1)]">
                 {pool.symbol}
-                <span className="text-[var(--text-3)] font-semibold">/{pool.quoteSymbol}</span>
+                <span className="text-[var(--text-3)]">/{pool.quoteSymbol}</span>
               </h1>
-              {pool.verified && (
-                <span className="inline-flex items-center gap-1 rounded bg-[var(--brand-wash)] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand)]">
-                  <BadgeCheck className="h-3 w-3" /> Verified
-                </span>
-              )}
-              <span className="rounded bg-[var(--ink-3)] px-2 py-0.5 text-[11px] font-semibold text-[var(--text-2)] num">
-                {(pool.lpFeeBps / 100).toFixed(2)}% LP fee
-              </span>
+              {pool.verified && <Badge variant="verified">Verified</Badge>}
+              {pool.canonical && <Badge variant="canonical">Canonical</Badge>}
+              <Badge variant="neutral">
+                <span className="font-num">{(pool.lpFeeBps / 100).toFixed(2)}% FEE</span>
+              </Badge>
               {poolLocks && poolLocks.lockedPctOfCirculating > 0 && (
-                <span className="rounded bg-[var(--brand-wash)] px-2 py-0.5 text-[11px] font-semibold text-[var(--brand)] num">
-                  {poolLocks.lockedPctOfCirculating.toFixed(1)}% LP Locked
-                </span>
+                <Badge variant="live">
+                  <span className="font-num">
+                    {poolLocks.lockedPctOfCirculating.toFixed(1)}% LOCKED
+                  </span>
+                </Badge>
               )}
             </div>
-            <div className="mt-1.5 flex flex-wrap items-center gap-4 text-xs text-[var(--text-3)]">
+            <div className="mt-1 flex flex-wrap items-center gap-3 text-xs text-[var(--text-3)]">
               <span>
-                Pool: <AddressPill address={pool.poolAddress} />
+                Pool <AddressPill address={pool.poolAddress} />
               </span>
               <span>
-                Base: <AddressPill address={pool.baseMint} />
+                Base <AddressPill address={pool.baseMint} />
               </span>
             </div>
           </div>
         </div>
 
-        <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 lg:gap-6">
-          <div>
-            <dt className="text-xs text-[var(--text-3)]">Price</dt>
-            <dd className="mt-0.5 text-base font-bold num text-[var(--text-1)]">
-              {formatPrice(pool.priceQuote)} {pool.quoteSymbol}
-            </dd>
-            <span
-              className={`num text-xs ${
-                (pool.priceChange?.h24 ?? 0) >= 0 ? 'text-[var(--up)]' : 'text-[var(--down)]'
-              }`}
-            >
-              {formatPct(pool.priceChange?.h24 ?? 0)}
-            </span>
-          </div>
-          <div>
-            <dt className="text-xs text-[var(--text-3)]">TVL</dt>
-            <dd className="mt-0.5 text-base font-bold num text-[var(--text-1)]">
-              {formatUsd(pool.liquidityUsd)}
-            </dd>
-            <span className="text-xs num text-[var(--text-3)]">
-              {formatUnits(pool.quoteReserve, pool.quoteDecimals, 2)} {pool.quoteSymbol}
-            </span>
-          </div>
-          <div>
-            <dt className="text-xs text-[var(--text-3)]">24h Volume</dt>
-            <dd className="mt-0.5 text-base font-bold num text-[var(--text-1)]">
-              {formatUsd(pool.volumeUsd?.h24)}
-            </dd>
-            <span className="text-xs num text-[var(--text-3)]">
-              Fees {formatUsd(pool.feesUsd24h)}
-            </span>
-          </div>
-          <div>
-            <dt className="text-xs text-[var(--text-3)]">Squeeze 24h</dt>
-            <dd className="mt-0.5 text-base font-bold num text-[var(--brand)]">
-              {pool.squeeze != null ? `${pool.squeeze.toFixed(1)}%` : '–'}
-            </dd>
-            <span className="text-xs num text-[var(--text-3)]">
-              Age {formatAgeHours(pool.ageHours)}
-            </span>
-          </div>
-        </dl>
-      </header>
+        <button
+          type="button"
+          onClick={refreshAll}
+          className="inline-flex h-8 items-center gap-1.5 rounded border border-[var(--line)] bg-[var(--ink-1)] px-2.5 text-xs font-semibold text-[var(--text-2)] hover:text-[var(--text-1)] cursor-pointer"
+        >
+          <RefreshCw className="h-3.5 w-3.5" />
+          <span>Refresh</span>
+        </button>
+      </div>
 
-      {/* Main 2-column Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left/Center: Chart + Feeds */}
-        <div className="lg:col-span-8 space-y-6">
+      {/* Stats Row Above Chart */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <Stat label={`Price (${pool.quoteSymbol})`} value={formatPrice(pool.priceQuote)} />
+        <Stat
+          label="24h Change"
+          value={formatPct(chg24)}
+          change={chg24}
+        />
+        <Stat label="24h Volume" value={formatUsd(pool.volumeUsd?.h24)} />
+        <Stat
+          label="Liquidity"
+          value={formatUsd(pool.liquidityUsd)}
+          sub={`${formatUnits(pool.quoteReserve, pool.quoteDecimals, 2)} ${pool.quoteSymbol}`}
+        />
+        <Stat label="MCap" value={formatUsd(mcapUsd)} />
+        <Stat label="Age" value={formatAgeHours(pool.ageHours)} />
+      </div>
+
+      {/* Main 2-Column Trading Workspace */}
+      <div className="flex flex-col lg:flex-row gap-3 items-start">
+        {/* Left Column: Full-Width Chart + Recent Trades */}
+        <div className="flex-1 min-w-0 w-full space-y-3">
           <OhlcChart
             candles={candles}
             tf={tf}
@@ -331,14 +327,13 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
             quoteSymbol={pool.quoteSymbol}
           />
 
-          {/* Bottom Tabs */}
-          <section className="surface-panel overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[var(--line)] px-4 pt-3">
-              <div className="flex items-center gap-5" role="tablist">
+          <section className="surface-card overflow-hidden">
+            <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--ink-1)] px-3 py-2">
+              <div className="inline-flex rounded border border-[var(--line)] bg-[var(--ink-0)] p-0.5" role="tablist">
                 {(
                   [
-                    ['trades', `Trades (${trades.length})`],
-                    ['details', 'Pool Reserves & Info'],
+                    ['trades', `Recent Trades (${trades.length})`],
+                    ['details', 'Pool Reserves'],
                     ['locks', `Locks (${poolLocks?.locks.length ?? 0})`],
                     ['band', 'Band Telemetry'],
                   ] as const
@@ -349,56 +344,53 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
                     role="tab"
                     aria-selected={bottomTab === key}
                     onClick={() => setBottomTab(key)}
-                    className={`relative pb-3 text-sm font-semibold transition-colors ${
+                    className={`rounded px-2.5 py-1 text-xs font-semibold transition-colors cursor-pointer ${
                       bottomTab === key
-                        ? 'text-[var(--text-1)]'
+                        ? 'bg-[var(--ink-3)] text-[var(--text-1)]'
                         : 'text-[var(--text-3)] hover:text-[var(--text-2)]'
                     }`}
                   >
                     {label}
-                    {bottomTab === key && (
-                      <span className="absolute inset-x-0 bottom-0 h-0.5 bg-[var(--brand)]" />
-                    )}
                   </button>
                 ))}
               </div>
-              <button
-                type="button"
-                onClick={refreshAll}
-                className="mb-2 inline-flex items-center gap-1 rounded border border-[var(--line)] bg-[var(--ink-2)] px-2.5 py-1 text-xs font-semibold text-[var(--text-2)] hover:text-[var(--text-1)]"
-              >
-                <RefreshCw className="h-3 w-3" /> Refresh
-              </button>
             </div>
 
-            <div className="p-4">
+            <div>
               {bottomTab === 'trades' && (
                 <>
                   {trades.length === 0 ? (
-                    <p className="py-8 text-center text-sm text-[var(--text-3)]">
-                      No recent trades indexed for this pool yet.
-                    </p>
+                    <div className="p-4">
+                      <EmptyState
+                        kind="no-trades"
+                        title="No recent trades"
+                        description="Swaps on this pool will appear here in real time."
+                      />
+                    </div>
                   ) : (
-                    <div className="overflow-x-auto">
+                    <div className="overflow-x-auto max-h-[320px] overflow-y-auto">
                       <table className="w-full border-collapse text-left text-xs">
-                        <thead>
-                          <tr className="border-b border-[var(--line)] text-[var(--text-3)]">
-                            <th className="py-2 pr-3">Time</th>
-                            <th className="py-2 pr-3">Side</th>
-                            <th className="py-2 pr-3 text-right">Price ({pool.quoteSymbol})</th>
-                            <th className="py-2 pr-3 text-right">{pool.quoteSymbol}</th>
-                            <th className="py-2 pr-3 text-right">{pool.symbol}</th>
-                            <th className="py-2 pr-3">Trader</th>
-                            <th className="py-2 text-right">Tx</th>
+                        <thead className="sticky top-0 bg-[var(--ink-1)] border-b border-[var(--line)]">
+                          <tr className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                            <th className="py-2 pl-3 pr-2">Time</th>
+                            <th className="py-2 px-2">Side</th>
+                            <th className="py-2 px-2 text-right">Amount ({pool.symbol})</th>
+                            <th className="py-2 px-2 text-right">{pool.quoteSymbol}</th>
+                            <th className="py-2 px-2 text-right">Price ({pool.quoteSymbol})</th>
+                            <th className="py-2 px-2">Trader</th>
+                            <th className="py-2 pl-2 pr-3 text-right">Tx</th>
                           </tr>
                         </thead>
                         <tbody className="divide-y divide-[var(--line)]">
                           {trades.map((tr) => (
-                            <tr key={`${tr.sig}:${tr.ix}`} className="hover:bg-[var(--ink-2)]/60">
-                              <td className="py-2.5 pr-3 num text-[var(--text-3)]">
+                            <tr
+                              key={`${tr.sig}:${tr.ix}`}
+                              className="h-9 hover:bg-[var(--ink-2)]/60"
+                            >
+                              <td className="pl-3 pr-2 font-num text-[var(--text-3)]">
                                 {formatRelativeTime(tr.t)}
                               </td>
-                              <td className="py-2.5 pr-3 font-bold">
+                              <td className="px-2 font-bold">
                                 <span
                                   className={
                                     tr.side === 'buy' ? 'text-[var(--up)]' : 'text-[var(--down)]'
@@ -407,25 +399,25 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
                                   {tr.side.toUpperCase()}
                                 </span>
                               </td>
-                              <td className="py-2.5 pr-3 text-right num text-[var(--text-1)]">
-                                {formatPrice(tr.priceQuote)}
-                              </td>
-                              <td className="py-2.5 pr-3 text-right num text-[var(--text-2)]">
-                                {formatUnits(tr.quote, pool.quoteDecimals, 4)}
-                              </td>
-                              <td className="py-2.5 pr-3 text-right num text-[var(--text-2)]">
+                              <td className="px-2 text-right font-num text-[var(--text-1)]">
                                 {formatUnits(tr.base, pool.decimals, 2)}
                               </td>
-                              <td className="py-2.5 pr-3 num text-[var(--text-3)]">
+                              <td className="px-2 text-right font-num text-[var(--text-2)]">
+                                {formatUnits(tr.quote, pool.quoteDecimals, 4)}
+                              </td>
+                              <td className="px-2 text-right font-num text-[var(--text-1)]">
+                                {formatPrice(tr.priceQuote)}
+                              </td>
+                              <td className="px-2 font-num text-[var(--text-3)]">
                                 {shortenAddress(tr.wallet)}
                               </td>
-                              <td className="py-2.5 text-right">
+                              <td className="pl-2 pr-3 text-right">
                                 <a
                                   href={explorerTxUrl(tr.sig)}
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="inline-flex text-[var(--text-3)] hover:text-[var(--brand)]"
-                                  aria-label="View transaction on Solscan"
+                                  aria-label="View transaction"
                                 >
                                   <ExternalLink className="h-3.5 w-3.5" />
                                 </a>
@@ -440,135 +432,115 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
               )}
 
               {bottomTab === 'details' && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
-                  <dl className="space-y-2.5">
+                <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+                  <dl className="space-y-2">
                     <div className="flex justify-between">
-                      <dt className="text-[var(--text-3)]">Base Reserve ({pool.symbol})</dt>
-                      <dd className="num text-[var(--text-1)]">
-                        {formatUnits(pool.baseReserve, pool.decimals, 4)}
+                      <dt className="text-[var(--text-3)] uppercase tracking-wider">Base Reserve</dt>
+                      <dd className="font-num text-[var(--text-1)]">
+                        {formatUnits(pool.baseReserve, pool.decimals, 4)} {pool.symbol}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-[var(--text-3)]">Quote Reserve ({pool.quoteSymbol})</dt>
-                      <dd className="num text-[var(--text-1)]">
-                        {formatUnits(pool.quoteReserve, pool.quoteDecimals, 4)}
+                      <dt className="text-[var(--text-3)] uppercase tracking-wider">Quote Reserve</dt>
+                      <dd className="font-num text-[var(--text-1)]">
+                        {formatUnits(pool.quoteReserve, pool.quoteDecimals, 4)} {pool.quoteSymbol}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-[var(--text-3)]">LP Total Supply</dt>
-                      <dd className="num text-[var(--text-1)]">
+                      <dt className="text-[var(--text-3)] uppercase tracking-wider">LP Supply</dt>
+                      <dd className="font-num text-[var(--text-1)]">
                         {formatUnits(pool.lpSupply, 9, 4)}
                       </dd>
                     </div>
                     <div className="flex justify-between">
-                      <dt className="text-[var(--text-3)]">Fee Breakdown</dt>
-                      <dd className="num text-[var(--text-2)]">
-                        {pool.lpFeeBps} bps LP · {pool.protocolFeeBps} bps Proto ·{' '}
-                        {pool.creatorFeeBps} bps Creator
+                      <dt className="text-[var(--text-3)] uppercase tracking-wider">Fee Split</dt>
+                      <dd className="font-num text-[var(--text-2)]">
+                        {pool.lpFeeBps} / {pool.protocolFeeBps} / {pool.creatorFeeBps} bps
                       </dd>
                     </div>
                   </dl>
-                  <dl className="space-y-2.5">
+                  <dl className="space-y-2">
                     <div className="flex justify-between items-center">
-                      <dt className="text-[var(--text-3)]">Pool Address</dt>
-                      <dd>
-                        <AddressPill address={pool.poolAddress} />
-                      </dd>
+                      <dt className="text-[var(--text-3)] uppercase tracking-wider">Pool</dt>
+                      <dd><AddressPill address={pool.poolAddress} /></dd>
                     </div>
                     <div className="flex justify-between items-center">
-                      <dt className="text-[var(--text-3)]">Base Mint</dt>
-                      <dd>
-                        <AddressPill address={pool.baseMint} />
-                      </dd>
+                      <dt className="text-[var(--text-3)] uppercase tracking-wider">Base Mint</dt>
+                      <dd><AddressPill address={pool.baseMint} /></dd>
                     </div>
                     <div className="flex justify-between items-center">
-                      <dt className="text-[var(--text-3)]">Quote Mint</dt>
-                      <dd>
-                        <AddressPill address={pool.quoteMint} />
-                      </dd>
+                      <dt className="text-[var(--text-3)] uppercase tracking-wider">Quote Mint</dt>
+                      <dd><AddressPill address={pool.quoteMint} /></dd>
                     </div>
                     <div className="flex justify-between items-center">
-                      <dt className="text-[var(--text-3)]">LP Mint</dt>
-                      <dd>
-                        <AddressPill address={pool.lpMint} />
-                      </dd>
+                      <dt className="text-[var(--text-3)] uppercase tracking-wider">LP Mint</dt>
+                      <dd><AddressPill address={pool.lpMint} /></dd>
                     </div>
                   </dl>
                 </div>
               )}
 
               {bottomTab === 'locks' && (
-                <div className="space-y-3 text-xs">
+                <div className="p-4 space-y-2 text-xs">
                   {poolLocks && poolLocks.locks.length > 0 ? (
-                    <div className="space-y-2">
-                      <div className="flex justify-between text-[var(--text-2)]">
-                        <span>
-                          Total Locked LP:{' '}
-                          <strong className="num text-[var(--text-1)]">
-                            {formatUnits(poolLocks.lockedLp, 9, 4)}
-                          </strong>
+                    poolLocks.locks.map((l) => (
+                      <div
+                        key={l.address}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded border border-[var(--line)] bg-[var(--ink-1)] px-3 py-2"
+                      >
+                        <AddressPill address={l.address} />
+                        <span className="font-num text-[var(--text-1)]">
+                          {formatUnits(l.amount, l.lpDecimals, 4)} LP
                         </span>
-                        <span className="num text-[var(--brand)]">
-                          {poolLocks.lockedPctOfCirculating.toFixed(2)}% of circulating LP
-                        </span>
+                        <Badge variant={l.tier === 5 ? 'tier-5' : 'verified'}>{l.status}</Badge>
                       </div>
-                      {poolLocks.locks.map((l) => (
-                        <div
-                          key={l.address}
-                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-[var(--ink-2)] px-3 py-2"
-                        >
-                          <AddressPill address={l.address} />
-                          <span className="num text-[var(--text-1)]">
-                            {formatUnits(l.amount, l.lpDecimals, 4)} LP
-                          </span>
-                          <span className="rounded bg-[var(--ink-3)] px-2 py-0.5 uppercase font-semibold text-[var(--brand)]">
-                            {l.status}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+                    ))
                   ) : (
-                    <p className="py-6 text-center text-[var(--text-3)]">
-                      No LP locks recorded for this pool yet.
-                    </p>
+                    <EmptyState
+                      kind="no-locks"
+                      title="No LP locks on this pool"
+                      description="Use the Lock tab on the right panel to lock LP tokens."
+                    />
                   )}
                 </div>
               )}
 
               {bottomTab === 'band' && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-                  <div className="rounded-lg border border-[var(--line)] bg-[var(--ink-2)] p-3 space-y-1.5">
-                    <div className="font-semibold text-[var(--text-1)]">Volatility Oracle</div>
-                    <div className="flex justify-between text-[var(--text-3)]">
-                      <span>Status</span>
-                      <span className="num text-[var(--text-1)] uppercase">
+                <div className="p-4 grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded border border-[var(--line)] bg-[var(--ink-1)] p-3 space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                      Volatility Oracle
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--text-3)]">Status</span>
+                      <span className="font-num text-[var(--text-1)] uppercase">
                         {bandVol?.status ?? 'none'}
                       </span>
                     </div>
-                    <div className="flex justify-between text-[var(--text-3)]">
-                      <span>Daily σ</span>
-                      <span className="num text-[var(--brand)]">
-                        {bandVol?.sigmaDay != null
-                          ? `${(bandVol.sigmaDay * 100).toFixed(2)}%`
-                          : '–'}
+                    <div className="flex justify-between">
+                      <span className="text-[var(--text-3)]">Daily σ</span>
+                      <span className="font-num text-[var(--brand)]">
+                        {bandVol?.sigmaDay != null ? `${(bandVol.sigmaDay * 100).toFixed(2)}%` : '–'}
                       </span>
                     </div>
-                    <div className="flex justify-between text-[var(--text-3)]">
-                      <span>Observations</span>
-                      <span className="num text-[var(--text-2)]">{bandVol?.points ?? 0}</span>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--text-3)]">Observations</span>
+                      <span className="font-num text-[var(--text-2)]">{bandVol?.points ?? 0}</span>
                     </div>
                   </div>
-                  <div className="rounded-lg border border-[var(--line)] bg-[var(--ink-2)] p-3 space-y-1.5">
-                    <div className="font-semibold text-[var(--text-1)]">Pool Band Stats</div>
-                    <div className="flex justify-between text-[var(--text-3)]">
-                      <span>Band History</span>
-                      <span className="num text-[var(--text-2)]">
-                        {bandPool?.history ? `${bandPool.history.days}d` : 'Insufficient history'}
+                  <div className="rounded border border-[var(--line)] bg-[var(--ink-1)] p-3 space-y-1.5">
+                    <div className="text-[11px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                      Pool Band Stats
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-[var(--text-3)]">History</span>
+                      <span className="font-num text-[var(--text-2)]">
+                        {bandPool?.history ? `${bandPool.history.days}d` : 'Insufficient'}
                       </span>
                     </div>
-                    <div className="flex justify-between text-[var(--text-3)]">
-                      <span>Exits (Below / Above)</span>
-                      <span className="num text-[var(--text-2)]">
+                    <div className="flex justify-between">
+                      <span className="text-[var(--text-3)]">Exits (Below / Above)</span>
+                      <span className="font-num text-[var(--text-2)]">
                         {bandPool?.history
                           ? `${bandPool.history.exitsBelow} / ${bandPool.history.exitsAbove}`
                           : '–'}
@@ -581,40 +553,42 @@ export function PoolDetailPage({ lastStreamTick }: { lastStreamTick: number }) {
           </section>
         </div>
 
-        {/* Right Sticky Trade & Action Panel */}
-        <aside className="lg:col-span-4 lg:sticky lg:top-20 surface-panel overflow-hidden">
-          <div
-            className="grid grid-cols-5 border-b border-[var(--line)] bg-[var(--ink-2)]"
-            role="tablist"
-            aria-label="Pool actions"
-          >
-            {(
-              [
-                ['swap', 'Swap'],
-                ['liquidity', 'LP'],
-                ['lock', 'Lock'],
-                ['band', 'Band'],
-                ['dca', 'DCA'],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={actionTab === key}
-                onClick={() => setActionTab(key)}
-                className={`py-3 text-xs font-bold transition-colors border-b-2 ${
-                  actionTab === key
-                    ? 'border-[var(--brand)] bg-[var(--ink-1)] text-[var(--text-1)]'
-                    : 'border-transparent text-[var(--text-3)] hover:text-[var(--text-2)]'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
+        {/* Right Column (w-80 fixed): Pill-Tab Action Panel */}
+        <aside className="w-full lg:w-80 shrink-0 lg:sticky lg:top-16 surface-card overflow-hidden">
+          <div className="border-b border-[var(--line)] bg-[var(--ink-1)] p-2">
+            <div
+              className="grid grid-cols-5 gap-1 rounded bg-[var(--ink-0)] p-1"
+              role="tablist"
+              aria-label="Pool actions"
+            >
+              {(
+                [
+                  ['swap', 'Swap'],
+                  ['liquidity', 'LP'],
+                  ['lock', 'Lock'],
+                  ['band', 'Band'],
+                  ['dca', 'DCA'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={actionTab === key}
+                  onClick={() => setActionTab(key)}
+                  className={`rounded py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                    actionTab === key
+                      ? 'bg-[var(--brand)] text-[var(--on-brand)]'
+                      : 'text-[var(--text-3)] hover:text-[var(--text-1)]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="p-4">
+          <div className="p-3.5">
             {actionTab === 'swap' && (
               <SwapPanel
                 pool={pool}

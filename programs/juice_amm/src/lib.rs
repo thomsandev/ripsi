@@ -684,7 +684,7 @@ fn init_ata_if_needed<'info>(
     associated_token_program: &AccountInfo<'info>,
 ) -> Result<()> {
     let expected = get_associated_token_address(authority.key, mint.key);
-    require_keys_eq!(*ata.key, expected, AmmError::MathOverflow);
+    require_keys_eq!(*ata.key, expected, AmmError::InvalidTokenAccount);
     if ata.data_is_empty() {
         associated_token::create(CpiContext::new(
             associated_token_program.clone(),
@@ -922,4 +922,6 @@ pub enum AmmError {
     FeeTooHigh,
     #[msg("Math overflow")]
     MathOverflow,
+    #[msg("Invalid token account")]
+    InvalidTokenAccount,
 }

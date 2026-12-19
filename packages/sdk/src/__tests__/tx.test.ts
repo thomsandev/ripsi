@@ -218,8 +218,9 @@ describe('Transaction and instruction builders', () => {
     expect((decodedLock?.data as any).amount.toString()).toBe('10000');
 
     const lockRecord = deriveLockRecordPda(user, lpMint, 1n);
-    const extendTx = buildExtendLockTx({ owner: user, lockRecord, newTier: 5 });
-    expect(extendTx.instructions[0]!.keys[0]!.isWritable).toBe(false);
+    const extendTx = buildExtendLockTx({ owner: user, treasury, lockRecord, newTier: 5 });
+    expect(extendTx.instructions[0]!.keys).toHaveLength(5);
+    expect(extendTx.instructions[0]!.keys[0]!.isWritable).toBe(true);
     expect(extendTx.instructions[0]!.keys[0]!.isSigner).toBe(true);
 
     const unlockTx = buildUnlockTx({ owner: user, lockRecord, lpMint });

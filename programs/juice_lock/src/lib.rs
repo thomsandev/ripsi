@@ -19,7 +19,7 @@ pub mod juice_lock {
     use super::*;
 
     pub fn initialize_config(ctx: Context<InitializeLockConfig>, fee_lamports: u64) -> Result<()> {
-        require!(fee_lamports <= MAX_FEE_LAMPORTS, LockError::FeeOutOfRange);
+        require!(fee_lamports * 2 <= MAX_FEE_LAMPORTS, LockError::FeeOutOfRange);
         let cfg = &mut ctx.accounts.lock_config;
         cfg.admin = ctx.accounts.admin.key();
         cfg.treasury = ctx.accounts.treasury.key();
@@ -38,9 +38,17 @@ pub mod juice_lock {
         require!(tier <= 5, LockError::InvalidTier);
         require!(amount > 0, LockError::ZeroAmount);
         let cfg = &ctx.accounts.lock_config;
-        require!(cfg.fee_lamports <= max_fee_lamports && cfg.fee_lamports <= MAX_FEE_LAMPORTS, LockError::FeeOutOfRange);
+        let effective_fee = if tier == 5 {
+            cfg.fee_lamports.checked_mul(2).ok_or(LockError::MathOverflow)?
+        } else {
+            cfg.fee_lamports
+        };
+        require!(
+            effective_fee <= max_fee_lamports && effective_fee <= MAX_FEE_LAMPORTS,
+            LockError::FeeOutOfRange
+        );
 
-        if cfg.fee_lamports > 0 {
+        if effective_fee > 0 {
             system_program::transfer(
                 CpiContext::new(
                     ctx.accounts.system_program.to_account_info(),
@@ -49,7 +57,7 @@ pub mod juice_lock {
                         to: ctx.accounts.treasury.to_account_info(),
                     },
                 ),
-                cfg.fee_lamports,
+                effective_fee,
             )?;
         }
 
@@ -101,6 +109,7 @@ pub mod juice_lock {
 
     pub fn extend(ctx: Context<ExtendLock>, new_tier: u8) -> Result<()> {
         require!(new_tier <= 5, LockError::InvalidTier);
+        let cfg = &ctx.accounts.lock_config;
         let record = &mut ctx.accounts.lock_record;
         require!(!record.unlocked, LockError::AlreadyUnlocked);
         require!(record.unlock_at != FOREVER_TIMESTAMP, LockError::AlreadyForever);
@@ -112,6 +121,26 @@ pub mod juice_lock {
             now.checked_add(TIER_DURATIONS[new_tier as usize]).ok_or(LockError::MathOverflow)?
         };
         require!(new_unlock_at > record.unlock_at, LockError::CannotShortenLock);
+
+        let effective_fee = if new_tier == 5 {
+            cfg.fee_lamports.checked_mul(2).ok_or(LockError::MathOverflow)?
+        } else {
+            cfg.fee_lamports
+        };
+        require!(effective_fee <= MAX_FEE_LAMPORTS, LockError::FeeOutOfRange);
+
+        if effective_fee > 0 {
+            system_program::transfer(
+                CpiContext::new(
+                    ctx.accounts.system_program.to_account_info(),
+                    system_program::Transfer {
+                        from: ctx.accounts.owner.to_account_info(),
+                        to: ctx.accounts.treasury.to_account_info(),
+                    },
+                ),
+                effective_fee,
+            )?;
+        }
 
         record.tier = new_tier;
         record.unlock_at = new_unlock_at;
@@ -194,15 +223,15 @@ pub struct LockLp<'info> {
     #[account(mut)]
     pub owner: Signer<'info>,
     #[account(seeds = [b"lock_config"], bump = lock_config.bump)]
-    pub lock_config: Account<'info, LockConfig>,
+    pub lock_config: Box<Account<'info, LockConfig>>,
     /// CHECK: verified against lock_config.treasury
     #[account(mut, address = lock_config.treasury)]
     pub treasury: UncheckedAccount<'info>,
-    /// CHECK: pool pubkey
-    pub pool: UncheckedAccount<'info>,
-    pub lp_mint: Account<'info, Mint>,
+    #[account(constraint = pool.lp_mint == lp_mint.key() @ LockError::InvalidPool)]
+    pub pool: Box<Account<'info, juice_amm::Pool>>,
+    pub lp_mint: Box<Account<'info, Mint>>,
     #[account(mut, token::mint = lp_mint, token::authority = owner)]
-    pub owner_token: Account<'info, TokenAccount>,
+    pub owner_token: Box<Account<'info, TokenAccount>>,
     #[account(
         init,
         payer = owner,
@@ -210,7 +239,7 @@ pub struct LockLp<'info> {
         seeds = [b"lock", owner.key().as_ref(), lp_mint.key().as_ref(), &nonce.to_le_bytes()],
         bump
     )]
-    pub lock_record: Account<'info, LockRecord>,
+    pub lock_record: Box<Account<'info, LockRecord>>,
     #[account(
         init,
         payer = owner,
@@ -219,14 +248,20 @@ pub struct LockLp<'info> {
         token::mint = lp_mint,
         token::authority = lock_record,
     )]
-    pub vault: Account<'info, TokenAccount>,
+    pub vault: Box<Account<'info, TokenAccount>>,
     pub token_program: Program<'info, Token>,
     pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
 pub struct ExtendLock<'info> {
+    #[account(mut)]
     pub owner: Signer<'info>,
+    #[account(seeds = [b"lock_config"], bump = lock_config.bump)]
+    pub lock_config: Account<'info, LockConfig>,
+    /// CHECK: verified against lock_config.treasury
+    #[account(mut, address = lock_config.treasury)]
+    pub treasury: UncheckedAccount<'info>,
     #[account(
         mut,
         has_one = owner,
@@ -234,6 +269,7 @@ pub struct ExtendLock<'info> {
         bump = lock_record.bump
     )]
     pub lock_record: Account<'info, LockRecord>,
+    pub system_program: Program<'info, System>,
 }
 
 #[derive(Accounts)]
@@ -327,10 +363,12 @@ pub enum LockError {
     AlreadyForever,
     #[msg("Cannot shorten an existing lock")]
     CannotShortenLock,
-    #[msg("Forever locks cannot be unlocked")]
+    #[msg("Forever locks (tier 5) are irreversible and cannot be unlocked")]
     LockedForever,
     #[msg("Lock duration has not expired yet")]
     StillLocked,
     #[msg("Math overflow")]
     MathOverflow,
+    #[msg("Pool does not match LP mint")]
+    InvalidPool,
 }

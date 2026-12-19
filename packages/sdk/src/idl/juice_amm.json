@@ -784,6 +784,11 @@
       "code": 6007,
       "name": "MathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidTokenAccount",
+      "msg": "Invalid token account"
     }
   ],
   "types": [

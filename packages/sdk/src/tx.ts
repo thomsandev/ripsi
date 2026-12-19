@@ -583,19 +583,28 @@ export function buildLockTx(params: LockLpParams): Transaction {
 
 export interface ExtendLockParams {
   owner: PublicKey;
+  treasury: PublicKey;
   lockRecord: PublicKey;
   newTier: number;
+  lockConfig?: PublicKey;
   programId?: PublicKey;
 }
 
 export function buildExtendLockIx(params: ExtendLockParams): TransactionInstruction {
   const programId = params.programId ?? PROGRAM_IDS.juiceLock;
+  const lockConfig = params.lockConfig ?? deriveLockConfigPda(programId);
   const data = INSTRUCTION_CODERS.juiceLock.encode('extend', {
     new_tier: params.newTier,
   });
   return new TransactionInstruction({
     programId,
-    keys: [signerRo(params.owner), rw(params.lockRecord)],
+    keys: [
+      signerRw(params.owner),
+      ro(lockConfig),
+      rw(params.treasury),
+      rw(params.lockRecord),
+      ro(SystemProgram.programId),
+    ],
     data,
   });
 }

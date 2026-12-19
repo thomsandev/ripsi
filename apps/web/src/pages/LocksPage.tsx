@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
 import { PublicKey } from '@solana/web3.js';
@@ -11,36 +11,29 @@ import {
   type LockConfigDto,
   type LockDto,
 } from '@juice-clone/sdk';
-import {
-  getLockConfig,
-  getLockDetail,
-  getOwnerLocks,
-  getRecentLocks,
-} from '../lib/api';
+import { Plus, X } from 'lucide-react';
+import { getLockConfig, getOwnerLocks, getRecentLocks } from '../lib/api';
 import {
   fetchOnChainLockConfig,
   fetchWalletBalances,
   sendAndConfirmWalletTx,
   type WalletTokenBalance,
 } from '../lib/chain';
-import { formatDurationSecs, formatUnits, parseUnits, shortenAddress } from '../lib/format';
+import { formatUnits, parseUnits, shortenAddress } from '../lib/format';
 import { AddressPill } from '../components/AddressPill';
+import { PairIcons } from '../components/TokenIcon';
+import { Badge, type BadgeVariant } from '../components/Badge';
+import { Countdown } from '../components/Countdown';
+import { LocksGridSkeleton } from '../components/Skeleton';
+import { EmptyState } from '../components/EmptyState';
+import { Stat } from '../components/Stat';
 import { useToast } from '../context/ToastContext';
 
-function lockStatusDisplay(lock: LockDto, nowSec: number) {
-  if (lock.status === 'unlocked') {
-    return { label: 'Unlocked', cls: 'text-[var(--text-3)] bg-[var(--ink-3)]' };
-  }
-  if (lock.forever || lock.unlockAt == null) {
-    return { label: 'Forever', cls: 'text-[var(--brand)] bg-[var(--brand-wash)]' };
-  }
-  if (lock.unlockAt <= nowSec) {
-    return { label: 'Ready to unlock', cls: 'text-[var(--warn)] bg-[var(--warn-wash)]' };
-  }
-  return {
-    label: `Unlocks in ${formatDurationSecs(lock.unlockAt - nowSec)}`,
-    cls: 'text-[var(--text-1)] bg-[var(--ink-3)]',
-  };
+type LockSort = 'newest' | 'expiring' | 'amount';
+
+function tierVariant(tier: number): BadgeVariant {
+  if (tier >= 0 && tier <= 5) return `tier-${tier}` as BadgeVariant;
+  return 'neutral';
 }
 
 export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
@@ -52,7 +45,11 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
   const [recentLocks, setRecentLocks] = useState<LockDto[]>([]);
   const [ownerLocks, setOwnerLocks] = useState<LockDto[]>([]);
   const [walletTokens, setWalletTokens] = useState<WalletTokenBalance[]>([]);
-  const [balancesLoaded, setBalancesLoaded] = useState(false);
+  const [loading, setLoading] = useState(true);
+
+  const [viewTab, setViewTab] = useState<'all' | 'mine'>('all');
+  const [sortBy, setSortBy] = useState<LockSort>('newest');
+  const [showCreate, setShowCreate] = useState(false);
 
   // Lock form state
   const [lpMintStr, setLpMintStr] = useState('');
@@ -61,39 +58,32 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
   const [tier, setTier] = useState(0);
   const [submitting, setSubmitting] = useState(false);
 
-  // Per-lock actions & verification inspector
+  // Per-lock actions
   const [busyLock, setBusyLock] = useState<string | null>(null);
   const [extendTierMap, setExtendTierMap] = useState<Record<string, number>>({});
-  const [verifiedLock, setVerifiedLock] = useState<LockDto | null>(null);
-  const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 5000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   const loadData = useCallback(async () => {
-    const [cfgRes, recRes] = await Promise.all([
-      getLockConfig().catch(() => null),
-      getRecentLocks(20).catch(() => null),
-    ]);
-    if (cfgRes) setConfig(cfgRes.config);
-    if (recRes) setRecentLocks(recRes.locks);
-
-    if (wallet.publicKey) {
-      const [ownRes, bal] = await Promise.all([
-        getOwnerLocks(wallet.publicKey.toBase58()).catch(() => null),
-        fetchWalletBalances(connection, wallet.publicKey).catch(() => null),
+    try {
+      const [cfgRes, recRes] = await Promise.all([
+        getLockConfig().catch(() => null),
+        getRecentLocks(50).catch(() => null),
       ]);
-      if (ownRes) setOwnerLocks(ownRes.locks);
-      if (bal) {
-        setWalletTokens([...bal.tokens.values()].filter((t) => t.amount > 0n));
-        setBalancesLoaded(true);
+      if (cfgRes) setConfig(cfgRes.config);
+      if (recRes) setRecentLocks(recRes.locks);
+
+      if (wallet.publicKey) {
+        const [ownRes, bal] = await Promise.all([
+          getOwnerLocks(wallet.publicKey.toBase58()).catch(() => null),
+          fetchWalletBalances(connection, wallet.publicKey).catch(() => null),
+        ]);
+        if (ownRes) setOwnerLocks(ownRes.locks);
+        if (bal) setWalletTokens([...bal.tokens.values()].filter((t) => t.amount > 0n));
+      } else {
+        setOwnerLocks([]);
+        setWalletTokens([]);
       }
-    } else {
-      setOwnerLocks([]);
-      setWalletTokens([]);
-      setBalancesLoaded(false);
+    } finally {
+      setLoading(false);
     }
   }, [connection, wallet.publicKey]);
 
@@ -106,24 +96,12 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
   const selectedToken = walletTokens.find((t) => t.mint === trimmedMint);
   const lpDecimals = selectedToken?.decimals ?? 9;
   const parsedAmount = parseUnits(amountStr, lpDecimals);
-  const hasAmountInput = amountStr.trim().length > 0;
-  const invalidAmount = hasAmountInput && (!parsedAmount || parsedAmount <= 0n);
-  const isValidMintKey = (() => {
-    if (!trimmedMint) return false;
-    try {
-      new PublicKey(trimmedMint);
-      return true;
-    } catch {
-      return false;
-    }
-  })();
   const exceedsBalance =
     wallet.publicKey != null &&
     parsedAmount != null &&
     parsedAmount > 0n &&
-    (selectedToken
-      ? parsedAmount > selectedToken.amount
-      : balancesLoaded && isValidMintKey);
+    selectedToken != null &&
+    parsedAmount > selectedToken.amount;
 
   async function handleCreateLock() {
     if (!wallet.publicKey) return;
@@ -136,7 +114,7 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
       pushToast({
         tone: 'error',
         title: 'Invalid address',
-        detail: 'Provide valid Devnet public keys for both LP mint and Pool address.',
+        detail: 'Provide valid public keys for both LP mint and Pool address.',
       });
       return;
     }
@@ -155,7 +133,12 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
         tier,
         amount: rawAmount,
         nonce: BigInt(Date.now()),
-        maxFeeLamports: onChainCfg.feeLamports > 0n ? onChainCfg.feeLamports : MAX_FEE_LAMPORTS,
+        maxFeeLamports:
+          onChainCfg.feeLamports > 0n
+            ? tier === 5
+              ? onChainCfg.feeLamports * 2n
+              : onChainCfg.feeLamports
+            : MAX_FEE_LAMPORTS,
       });
       const sig = await sendAndConfirmWalletTx(connection, wallet, tx);
       pushToast({
@@ -165,11 +148,12 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
         txSignature: sig,
       });
       setAmountStr('');
+      setShowCreate(false);
       await loadData();
     } catch (err) {
       pushToast({
         tone: 'error',
-        title: 'Lock failed',
+        title: 'Create lock failed',
         detail: err instanceof Error ? err.message : 'Transaction failed',
       });
     } finally {
@@ -182,8 +166,10 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
     const newTier = extendTierMap[lock.address] ?? Math.min(5, lock.tier + 1);
     setBusyLock(lock.address);
     try {
+      const onChainCfg = await fetchOnChainLockConfig(connection);
       const tx = buildExtendLockTx({
         owner: wallet.publicKey,
+        treasury: onChainCfg.treasury,
         lockRecord: new PublicKey(lock.address),
         newTier,
       });
@@ -218,8 +204,8 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
       const sig = await sendAndConfirmWalletTx(connection, wallet, tx);
       pushToast({
         tone: 'success',
-        title: 'LP Unlocked',
-        detail: `${formatUnits(lock.amount, lock.lpDecimals, 4)} LP returned to your wallet.`,
+        title: 'LP Lock unlocked',
+        detail: `Withdrew ${formatUnits(lock.amount, lock.lpDecimals, 4)} LP.`,
         txSignature: sig,
       });
       await loadData();
@@ -234,394 +220,300 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
     }
   }
 
-  async function handleVerify(address: string) {
-    try {
-      const res = await getLockDetail(address);
-      setVerifiedLock(res.lock);
-    } catch (err) {
-      pushToast({
-        tone: 'error',
-        title: 'Verification lookup failed',
-        detail: err instanceof Error ? err.message : 'Could not fetch lock record',
-      });
-    }
-  }
+  const displayedLocks = useMemo(() => {
+    const source = viewTab === 'mine' ? ownerLocks : recentLocks;
+    return [...source].sort((a, b) => {
+      if (sortBy === 'newest') {
+        return b.startAt - a.startAt;
+      }
+      if (sortBy === 'expiring') {
+        const aExp = a.forever || a.unlockAt == null ? Number.MAX_SAFE_INTEGER : a.unlockAt;
+        const bExp = b.forever || b.unlockAt == null ? Number.MAX_SAFE_INTEGER : b.unlockAt;
+        return aExp - bExp;
+      }
+      const aAmt = BigInt(a.amount);
+      const bAmt = BigInt(b.amount);
+      return bAmt > aAmt ? 1 : bAmt < aAmt ? -1 : 0;
+    });
+  }, [viewTab, ownerLocks, recentLocks, sortBy]);
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  const myAddr = wallet.publicKey?.toBase58() ?? '';
 
   return (
-    <div className="mx-auto max-w-[1320px] px-4 py-8 sm:px-6 space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[var(--text-1)]">
-            LP Locks
-          </h1>
-          <p className="mt-1.5 text-sm text-[var(--text-2)]">
-            Time-lock LP tokens on-chain with verifiable Devnet unlock timestamps.
-          </p>
-        </div>
-        {config && (
-          <div className="rounded-lg border border-[var(--line)] bg-[var(--ink-1)] px-3.5 py-2 text-xs text-[var(--text-2)]">
-            Protocol Lock Fee:{' '}
-            <strong className="num text-[var(--text-1)]">
-              {formatUnits(config.feeLamports, 9, 4)} SOL
-            </strong>
+    <div className="mx-auto max-w-[1600px] px-4 py-4 space-y-3">
+      {/* Top Stats Bar */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <Stat label="Recent Locks" value={String(recentLocks.length)} />
+        <Stat label="My Locks" value={wallet.connected ? String(ownerLocks.length) : '—'} />
+        <Stat
+          label="Lock Fee"
+          value={config ? `${(Number(config.feeLamports) / 1e9).toFixed(4)} SOL` : '—'}
+          sub="2x for Tier 5"
+        />
+        <Stat label="Status" value={config?.pausedNew ? 'PAUSED' : 'ACTIVE'} />
+      </div>
+
+      {/* Controls Bar */}
+      <div className="surface-card p-2.5 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded border border-[var(--line)] bg-[var(--ink-0)] p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewTab('all')}
+              className={`rounded px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                viewTab === 'all'
+                  ? 'bg-[var(--ink-3)] text-[var(--text-1)]'
+                  : 'text-[var(--text-3)] hover:text-[var(--text-2)]'
+              }`}
+            >
+              All Locks ({recentLocks.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewTab('mine')}
+              className={`rounded px-2.5 py-1 text-xs font-semibold cursor-pointer ${
+                viewTab === 'mine'
+                  ? 'bg-[var(--ink-3)] text-[var(--text-1)]'
+                  : 'text-[var(--text-3)] hover:text-[var(--text-2)]'
+              }`}
+            >
+              My Locks ({ownerLocks.length})
+            </button>
           </div>
-        )}
-      </header>
 
-      {/* Lock Form & Tier Facts */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <section className="lg:col-span-7 surface-panel p-5 space-y-4">
-          <h2 className="text-base font-bold text-[var(--text-1)]">Lock LP Tokens</h2>
+          <div className="flex items-center gap-1.5 text-xs">
+            <span className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+              Sort
+            </span>
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as LockSort)}
+              aria-label="Sort locks"
+              className="h-8 rounded border border-[var(--line)] bg-[var(--ink-0)] px-2 text-xs text-[var(--text-1)] focus:border-[var(--brand)] focus:outline-none"
+            >
+              <option value="newest">Newest</option>
+              <option value="expiring">Expiring Soon</option>
+              <option value="amount">Amount</option>
+            </select>
+          </div>
+        </div>
 
-          {walletTokens.length > 0 && (
-            <div>
-              <label className="block text-xs text-[var(--text-3)] mb-1">
-                Quick-pick token from wallet
+        <button
+          type="button"
+          onClick={() => setShowCreate((v) => !v)}
+          className="inline-flex h-8 items-center gap-1.5 rounded bg-[var(--brand)] px-3 text-xs font-bold text-[var(--on-brand)] hover:bg-[var(--brand-hi)] cursor-pointer"
+        >
+          {showCreate ? <X className="h-3.5 w-3.5" /> : <Plus className="h-3.5 w-3.5" />}
+          <span>{showCreate ? 'Close' : 'New LP Lock'}</span>
+        </button>
+      </div>
+
+      {/* Collapsible New Lock Form */}
+      {showCreate && (
+        <section className="surface-card p-4 space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+            <div className="space-y-1">
+              <label className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                Pool Address
+              </label>
+              <input
+                type="text"
+                value={poolStr}
+                onChange={(e) => setPoolStr(e.target.value)}
+                placeholder="AMM Pool Pubkey"
+                className="h-8 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-2.5 font-num text-xs text-[var(--text-1)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                LP Mint
+              </label>
+              <input
+                type="text"
+                value={lpMintStr}
+                onChange={(e) => setLpMintStr(e.target.value)}
+                placeholder="Pool LP Mint Pubkey"
+                className="h-8 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-2.5 font-num text-xs text-[var(--text-1)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                LP Amount
+              </label>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={amountStr}
+                onChange={(e) => setAmountStr(e.target.value)}
+                placeholder="0.00"
+                className="h-8 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-2.5 font-num text-xs text-[var(--text-1)]"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                Duration Tier
               </label>
               <select
-                value={walletTokens.some((t) => t.mint === lpMintStr) ? lpMintStr : ''}
-                onChange={(e) => {
-                  const mint = e.target.value;
-                  setLpMintStr(mint);
-                  const found = walletTokens.find((t) => t.mint === mint);
-                  if (found) {
-                    setAmountStr(
-                      formatUnits(found.amount, found.decimals, found.decimals).replace(/,/g, ''),
-                    );
-                  }
-                }}
-                className="w-full rounded-lg border border-[var(--line-strong)] bg-[var(--ink-2)] px-3 py-2 text-xs text-[var(--text-1)]"
+                value={tier}
+                onChange={(e) => setTier(Number(e.target.value))}
+                className="h-8 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-2 text-xs text-[var(--text-1)]"
               >
-                <option value="">Select wallet token / LP mint…</option>
-                {walletTokens.map((t) => (
-                  <option key={t.mint} value={t.mint}>
-                    {shortenAddress(t.mint, 6, 6)} ({formatUnits(t.amount, t.decimals, 4)})
+                {LOCK_TIERS.map((t) => (
+                  <option key={t.tier} value={t.tier}>
+                    Tier {t.tier}: {t.devnetLabel} {t.tier === 5 ? '(2x Fee)' : ''}
                   </option>
                 ))}
               </select>
             </div>
-          )}
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            <label className="block">
-              <span className="text-[var(--text-3)]">LP Mint Address</span>
-              <input
-                type="text"
-                placeholder="LP mint pubkey"
-                value={lpMintStr}
-                onChange={(e) => setLpMintStr(e.target.value)}
-                className="mt-1 num w-full rounded-lg border border-[var(--line-strong)] bg-[var(--ink-2)] px-3 py-2 text-[var(--text-1)]"
-              />
-            </label>
-            <label className="block">
-              <span className="text-[var(--text-3)]">Pool Address</span>
-              <input
-                type="text"
-                placeholder="Pool pubkey"
-                value={poolStr}
-                onChange={(e) => setPoolStr(e.target.value)}
-                className="mt-1 num w-full rounded-lg border border-[var(--line-strong)] bg-[var(--ink-2)] px-3 py-2 text-[var(--text-1)]"
-              />
-            </label>
           </div>
 
-          <div>
-            <label className="block text-xs text-[var(--text-3)] mb-1">
-              Amount ({lpDecimals} decimals)
-            </label>
-            <input
-              type="text"
-              inputMode="decimal"
-              placeholder="0.00"
-              value={amountStr}
-              onChange={(e) => setAmountStr(e.target.value)}
-              className="num w-full rounded-lg border border-[var(--line-strong)] bg-[var(--ink-2)] px-3 py-2.5 text-base text-[var(--text-1)]"
-            />
-            {invalidAmount && (
-              <p className="mt-1.5 text-xs text-[var(--warn)]">
-                Enter a valid positive LP amount.
-              </p>
-            )}
-            {exceedsBalance && (
-              <p className="mt-1.5 text-xs text-[var(--warn)]">
-                Amount exceeds your selected LP balance.
-              </p>
-            )}
+          <div className="flex justify-end">
+            <button
+              type="button"
+              disabled={!wallet.connected || submitting || !parsedAmount || exceedsBalance}
+              onClick={handleCreateLock}
+              className="h-8 rounded bg-[var(--brand)] px-4 text-xs font-bold text-[var(--on-brand)] disabled:opacity-40 cursor-pointer"
+            >
+              {submitting ? 'Locking...' : 'Lock LP Tokens'}
+            </button>
           </div>
-
-          <div>
-            <span className="block text-xs text-[var(--text-3)] mb-1.5">
-              Duration Tier (Devnet)
-            </span>
-            <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-              {LOCK_TIERS.map((t) => (
-                <button
-                  key={t.tier}
-                  type="button"
-                  onClick={() => setTier(t.tier)}
-                  className={`rounded-lg border px-2 py-2 text-center text-xs transition-colors ${
-                    tier === t.tier
-                      ? 'border-[var(--brand-line)] bg-[var(--brand-wash)] text-[var(--brand)] font-bold'
-                      : 'border-[var(--line)] bg-[var(--ink-2)] text-[var(--text-2)]'
-                  }`}
-                >
-                  <div>{t.devnetLabel}</div>
-                  <div className="text-[10px] num text-[var(--text-3)]">
-                    {t.forever ? '∞' : `${t.devnetSeconds}s`}
-                  </div>
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <button
-            type="button"
-            disabled={
-              !wallet.publicKey ||
-              !trimmedMint ||
-              !trimmedPool ||
-              !parsedAmount ||
-              parsedAmount <= 0n ||
-              exceedsBalance ||
-              submitting
-            }
-            onClick={handleCreateLock}
-            className="w-full rounded-lg bg-[var(--brand)] py-3 text-sm font-bold text-[var(--on-brand)] hover:bg-[var(--brand-hi)] disabled:cursor-not-allowed disabled:bg-[var(--ink-3)] disabled:text-[var(--text-3)]"
-          >
-            {!wallet.publicKey ? 'Connect wallet to lock LP' : submitting ? 'Locking…' : 'Lock LP'}
-          </button>
-        </section>
-
-        {/* Verification Card */}
-        <section className="lg:col-span-5 surface-panel p-5 space-y-3">
-          <h2 className="text-base font-bold text-[var(--text-1)]">Lock Verification Inspector</h2>
-          {verifiedLock ? (
-            <dl className="space-y-2 text-xs">
-              <div className="flex justify-between">
-                <dt className="text-[var(--text-3)]">Lock Record</dt>
-                <dd>
-                  <AddressPill address={verifiedLock.address} />
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[var(--text-3)]">Owner</dt>
-                <dd>
-                  <AddressPill address={verifiedLock.owner} />
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[var(--text-3)]">Pool</dt>
-                <dd>
-                  <Link
-                    to={`/pool/${verifiedLock.pool}`}
-                    className="num text-[var(--brand)] hover:underline"
-                  >
-                    {shortenAddress(verifiedLock.pool)}
-                  </Link>
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[var(--text-3)]">Amount Locked</dt>
-                <dd className="num font-semibold text-[var(--text-1)]">
-                  {formatUnits(verifiedLock.amount, verifiedLock.lpDecimals, 4)} LP
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[var(--text-3)]">Status</dt>
-                <dd className="uppercase font-semibold text-[var(--brand)]">
-                  {verifiedLock.status}
-                </dd>
-              </div>
-              <div className="flex justify-between">
-                <dt className="text-[var(--text-3)]">Unlock At</dt>
-                <dd className="num text-[var(--text-2)]">
-                  {verifiedLock.forever || verifiedLock.unlockAt == null
-                    ? 'Forever'
-                    : new Date(verifiedLock.unlockAt * 1000).toLocaleString()}
-                </dd>
-              </div>
-            </dl>
-          ) : (
-            <p className="text-xs text-[var(--text-3)] py-6 text-center">
-              Click <strong className="text-[var(--text-2)]">Verify</strong> on any lock below to
-              inspect its on-chain PDA, vault, and unlock proof.
-            </p>
-          )}
-        </section>
-      </div>
-
-      {/* Your Locks */}
-      {wallet.publicKey && (
-        <section className="surface-panel p-5 space-y-3">
-          <h2 className="text-base font-bold text-[var(--text-1)]">
-            Your Locks ({ownerLocks.length})
-          </h2>
-          {ownerLocks.length === 0 ? (
-            <p className="text-xs text-[var(--text-3)] py-4">
-              No locks found for {shortenAddress(wallet.publicKey.toBase58())}.
-            </p>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="border-b border-[var(--line)] text-[var(--text-3)]">
-                    <th className="py-2 pr-3">Lock PDA</th>
-                    <th className="py-2 pr-3">Pool</th>
-                    <th className="py-2 pr-3 text-right">Amount</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--line)]">
-                  {ownerLocks.map((lock) => {
-                    const st = lockStatusDisplay(lock, nowSec);
-                    const canExtend = lock.status !== 'unlocked' && !lock.forever && lock.tier < 5;
-                    const canUnlock =
-                      lock.status !== 'unlocked' &&
-                      !lock.forever &&
-                      lock.unlockAt != null &&
-                      lock.unlockAt <= nowSec;
-
-                    return (
-                      <tr key={lock.address}>
-                        <td className="py-3 pr-3">
-                          <AddressPill address={lock.address} />
-                        </td>
-                        <td className="py-3 pr-3">
-                          <Link
-                            to={`/pool/${lock.pool}`}
-                            className="num text-[var(--brand)] hover:underline"
-                          >
-                            {lock.token?.symbol || shortenAddress(lock.pool)}
-                          </Link>
-                        </td>
-                        <td className="py-3 pr-3 text-right num font-semibold text-[var(--text-1)]">
-                          {formatUnits(lock.amount, lock.lpDecimals, 4)} LP
-                        </td>
-                        <td className="py-3 pr-3">
-                          <span className={`rounded px-2 py-0.5 font-semibold num ${st.cls}`}>
-                            {st.label}
-                          </span>
-                        </td>
-                        <td className="py-3 text-right">
-                          <div className="inline-flex items-center gap-2">
-                            {canExtend && (
-                              <>
-                                <select
-                                  value={extendTierMap[lock.address] ?? Math.min(5, lock.tier + 1)}
-                                  onChange={(e) =>
-                                    setExtendTierMap((m) => ({
-                                      ...m,
-                                      [lock.address]: Number(e.target.value),
-                                    }))
-                                  }
-                                  className="rounded border border-[var(--line)] bg-[var(--ink-2)] px-2 py-1 text-xs"
-                                >
-                                  {LOCK_TIERS.filter((t) => t.tier > lock.tier).map((t) => (
-                                    <option key={t.tier} value={t.tier}>
-                                      {t.devnetLabel}
-                                    </option>
-                                  ))}
-                                </select>
-                                <button
-                                  type="button"
-                                  disabled={busyLock === lock.address}
-                                  onClick={() => handleExtend(lock)}
-                                  className="rounded border border-[var(--line-strong)] bg-[var(--ink-2)] px-2.5 py-1 font-semibold text-[var(--text-1)] hover:border-[var(--brand-line)]"
-                                >
-                                  Extend
-                                </button>
-                              </>
-                            )}
-                            {canUnlock && (
-                              <button
-                                type="button"
-                                disabled={busyLock === lock.address}
-                                onClick={() => handleUnlock(lock)}
-                                className="rounded bg-[var(--brand)] px-2.5 py-1 font-bold text-[var(--on-brand)]"
-                              >
-                                Unlock
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => handleVerify(lock.address)}
-                              className="rounded border border-[var(--line)] px-2 py-1 text-[var(--text-2)] hover:text-[var(--text-1)]"
-                            >
-                              Verify
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          )}
         </section>
       )}
 
-      {/* Recent Locks */}
-      <section className="surface-panel p-5 space-y-3">
-        <h2 className="text-base font-bold text-[var(--text-1)]">Recent Locks</h2>
-        {recentLocks.length === 0 ? (
-          <p className="py-6 text-center text-xs text-[var(--text-3)]">
-            No recent locks indexed yet.
-          </p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-left text-xs">
-              <thead>
-                <tr className="border-b border-[var(--line)] text-[var(--text-3)]">
-                  <th className="py-2 pr-3">Pool</th>
-                  <th className="py-2 pr-3">Owner</th>
-                  <th className="py-2 pr-3 text-right">Amount</th>
-                  <th className="py-2 pr-3">Status</th>
-                  <th className="py-2 text-right">Inspect</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[var(--line)]">
-                {recentLocks.map((lock) => {
-                  const st = lockStatusDisplay(lock, nowSec);
-                  return (
-                    <tr key={lock.address} className="hover:bg-[var(--ink-2)]/50">
-                      <td className="py-2.5 pr-3">
-                        <Link
-                          to={`/pool/${lock.pool}`}
-                          className="font-semibold text-[var(--text-1)] hover:text-[var(--brand)]"
+      {/* Card Grid */}
+      {loading ? (
+        <LocksGridSkeleton cards={6} />
+      ) : displayedLocks.length === 0 ? (
+        <EmptyState
+          kind={viewTab === 'mine' && !wallet.connected ? 'not-connected' : 'no-locks'}
+          title={
+            viewTab === 'mine' && !wallet.connected
+              ? 'Wallet not connected'
+              : 'No LP locks found'
+          }
+          description="Create an LP lock from here or directly from any Pool Detail page."
+        />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {displayedLocks.map((lock) => {
+            const isOwner = myAddr !== '' && lock.owner === myAddr;
+            const canUnlock =
+              isOwner &&
+              lock.status !== 'unlocked' &&
+              !lock.forever &&
+              lock.unlockAt != null &&
+              lock.unlockAt <= nowSec;
+            const canExtend =
+              isOwner && lock.status !== 'unlocked' && !lock.forever && lock.tier < 5;
+            const nextTier = extendTierMap[lock.address] ?? Math.min(5, lock.tier + 1);
+
+            return (
+              <article key={lock.address} className="surface-card p-3.5 space-y-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <PairIcons
+                      baseSymbol={shortenAddress(lock.lpMint, 3, 0)}
+                      baseMint={lock.lpMint}
+                      quoteSymbol="SOL"
+                      size={24}
+                      sideBySide
+                    />
+                    <div className="min-w-0">
+                      <Link
+                        to={`/pool/${lock.pool}`}
+                        className="text-sm font-bold text-[var(--text-1)] hover:text-[var(--brand)] truncate block"
+                      >
+                        Pool {shortenAddress(lock.pool, 4, 4)}
+                      </Link>
+                      <span className="font-num text-[11px] text-[var(--text-3)]">
+                        LP {shortenAddress(lock.lpMint, 4, 4)}
+                      </span>
+                    </div>
+                  </div>
+                  <Badge variant={tierVariant(lock.tier)}>
+                    Tier {lock.tier} · {LOCK_TIERS[lock.tier]?.devnetLabel ?? 'Lock'}
+                  </Badge>
+                </div>
+
+                <div className="flex items-baseline justify-between border-y border-[var(--line)] py-2">
+                  <div>
+                    <div className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                      Locked Amount
+                    </div>
+                    <div className="font-num text-base font-bold text-[var(--text-1)]">
+                      {formatUnits(lock.amount, lock.lpDecimals, 4)} LP
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-[10px] font-semibold uppercase tracking-widest text-[var(--text-3)]">
+                      Time Remaining
+                    </div>
+                    {lock.status === 'unlocked' ? (
+                      <span className="font-num text-xs font-semibold text-[var(--text-3)]">
+                        UNLOCKED
+                      </span>
+                    ) : (
+                      <Countdown to={lock.unlockAt ?? 0} isForever={lock.forever} />
+                    )}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5 text-[var(--text-3)]">
+                    <span className="text-[10px] uppercase tracking-widest">Owner</span>
+                    <AddressPill address={lock.owner} />
+                  </div>
+                  <AddressPill address={lock.address} />
+                </div>
+
+                {(canExtend || canUnlock) && (
+                  <div className="flex items-center gap-2 pt-1 border-t border-[var(--line)]">
+                    {canExtend && (
+                      <>
+                        <select
+                          value={nextTier}
+                          onChange={(e) =>
+                            setExtendTierMap((m) => ({
+                              ...m,
+                              [lock.address]: Number(e.target.value),
+                            }))
+                          }
+                          className="h-7 flex-1 rounded border border-[var(--line)] bg-[var(--ink-0)] px-2 text-xs text-[var(--text-1)]"
                         >
-                          {lock.token?.symbol || shortenAddress(lock.pool)}
-                        </Link>
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <AddressPill address={lock.owner} />
-                      </td>
-                      <td className="py-2.5 pr-3 text-right num text-[var(--text-1)]">
-                        {formatUnits(lock.amount, lock.lpDecimals, 4)} LP
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <span className={`rounded px-2 py-0.5 font-semibold num ${st.cls}`}>
-                          {st.label}
-                        </span>
-                      </td>
-                      <td className="py-2.5 text-right">
+                          {LOCK_TIERS.filter((t) => t.tier > lock.tier).map((t) => (
+                            <option key={t.tier} value={t.tier}>
+                              Tier {t.tier} ({t.devnetLabel})
+                            </option>
+                          ))}
+                        </select>
                         <button
                           type="button"
-                          onClick={() => handleVerify(lock.address)}
-                          className="text-[var(--brand)] font-semibold hover:underline"
+                          disabled={busyLock === lock.address}
+                          onClick={() => handleExtend(lock)}
+                          className="h-7 rounded border border-[var(--line-strong)] bg-[var(--ink-2)] px-2.5 text-xs font-semibold text-[var(--text-1)] hover:border-[var(--brand)] cursor-pointer"
                         >
-                          Verify
+                          Extend
                         </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+                      </>
+                    )}
+                    {canUnlock && (
+                      <button
+                        type="button"
+                        disabled={busyLock === lock.address}
+                        onClick={() => handleUnlock(lock)}
+                        className="h-7 rounded bg-[var(--brand)] px-3 text-xs font-bold text-[var(--on-brand)] cursor-pointer"
+                      >
+                        Unlock
+                      </button>
+                    )}
+                  </div>
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

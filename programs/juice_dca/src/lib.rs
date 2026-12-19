@@ -6,6 +6,7 @@ use juice_amm::program::JuiceAmm;
 declare_id!("8P3uvBSZssRzUzwpZzKiPkSgVT5iZRaFZeb1mHhQmm3c");
 
 pub const BPS_DENOMINATOR: u128 = 10_000;
+pub const MAX_KEEPER_FEE_LAMPORTS: u64 = 50_000_000;
 
 #[program]
 pub mod juice_dca {
@@ -31,6 +32,7 @@ pub mod juice_dca {
         require!(max_duration_secs >= min_interval_secs * 2, DcaError::InvalidConfig);
         require!(min_fill_lamports <= max_fill_lamports, DcaError::InvalidConfig);
         require!(protocol_fee_bps <= 500, DcaError::InvalidConfig);
+        require!(keeper_fee_lamports <= MAX_KEEPER_FEE_LAMPORTS, DcaError::InvalidConfig);
 
         let cfg = &mut ctx.accounts.dca_config;
         if cfg.admin != Pubkey::default() {
@@ -111,6 +113,10 @@ pub mod juice_dca {
         require_keys_eq!(ctx.accounts.input_mint.key(), expected_in_mint, DcaError::InvalidMint);
         require_keys_eq!(ctx.accounts.output_mint.key(), expected_out_mint, DcaError::InvalidMint);
 
+        // Note: For base-side plans (side == 1), notional_lamports is snapshotted at creation
+        // using current spot reserves for cap/per-fill validation. If base price drops
+        // significantly later, actual quote output per fill will be lower; configure
+        // min_fill_lamports low enough to remain valid across expected price ranges.
         let notional_lamports = if side == 0 {
             total_in
         } else {

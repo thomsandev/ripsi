@@ -570,6 +570,19 @@
       ]
     },
     {
+      "name": "RewardsPartialEvent",
+      "discriminator": [
+        111,
+        98,
+        105,
+        5,
+        234,
+        114,
+        204,
+        248
+      ]
+    },
+    {
       "name": "StakePoolCreatedEvent",
       "discriminator": [
         65,
@@ -703,6 +716,34 @@
           },
           {
             "name": "period_finish_ts",
+            "type": "i64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RewardsPartialEvent",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "pool",
+            "type": "pubkey"
+          },
+          {
+            "name": "owner",
+            "type": "pubkey"
+          },
+          {
+            "name": "paid",
+            "type": "u64"
+          },
+          {
+            "name": "remaining_owed",
+            "type": "u64"
+          },
+          {
+            "name": "timestamp",
             "type": "i64"
           }
         ]

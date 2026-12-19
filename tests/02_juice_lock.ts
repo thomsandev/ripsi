@@ -186,15 +186,20 @@ describe("juice_lock", () => {
       /StillLocked|6007/i
     );
 
-    // Extend from tier 0 (420s) to tier 1 (1800s)
+    // Extend from tier 0 (420s) to tier 1 (1800s) and verify fee is charged
+    const treasuryBeforeExtend = await connection.getBalance(treasury);
     await lockProgram.methods
       .extend(1)
       .accountsPartial({
         owner: owner.publicKey,
+        lockConfig,
+        treasury,
         lockRecord,
       })
       .signers([owner])
       .rpc();
+    const treasuryAfterExtend = await connection.getBalance(treasury);
+    expect(BigInt(treasuryAfterExtend - treasuryBeforeExtend)).to.equal(feeLamports);
 
     const extended = await lockProgram.account.lockRecord.fetch(lockRecord);
     expect(extended.tier).to.equal(1);
@@ -206,6 +211,8 @@ describe("juice_lock", () => {
         .extend(0)
         .accountsPartial({
           owner: owner.publicKey,
+          lockConfig,
+          treasury,
           lockRecord,
         })
         .signers([owner])
@@ -225,12 +232,13 @@ describe("juice_lock", () => {
     );
     const vault = deriveLockVault(lockProgram.programId, lockRecord);
 
+    // Tier 5 charges 2x fee premium
     await lockProgram.methods
       .lock(
         5,
         new BN(lockAmount.toString()),
         new BN(nonce.toString()),
-        new BN(feeLamports.toString())
+        new BN((feeLamports * 2n).toString())
       )
       .accountsPartial({
         owner: owner.publicKey,
@@ -254,6 +262,8 @@ describe("juice_lock", () => {
         .extend(5)
         .accountsPartial({
           owner: owner.publicKey,
+          lockConfig,
+          treasury,
           lockRecord,
         })
         .signers([owner])
@@ -305,6 +315,29 @@ describe("juice_lock", () => {
 
     svm.airdrop(svmAdmin.publicKey, 10_000_000_000n);
     svm.airdrop(svmOwner.publicKey, 10_000_000_000n);
+
+    // Seed dummyPool as a valid juice_amm::Pool account whose lpMint == mintKp.publicKey
+    const poolBytes = await ammProgram.coder.accounts.encode("pool", {
+      index: 0,
+      creator: svmOwner.publicKey,
+      baseMint: PublicKey.default,
+      quoteMint: PublicKey.default,
+      lpMint: mintKp.publicKey,
+      poolBaseTokenAccount: PublicKey.default,
+      poolQuoteTokenAccount: PublicKey.default,
+      baseReserve: new BN(1_000_000_000),
+      quoteReserve: new BN(1_000_000_000),
+      lpSupply: new BN(1_000_000_000),
+      createdAt: new BN(t0.toString()),
+      bump: 255,
+      lpMintBump: 255,
+    });
+    svm.setAccount(dummyPool, {
+      lamports: 10_000_000,
+      data: poolBytes,
+      owner: ammProgram.programId,
+      executable: false,
+    });
 
     const sendSvm = (ixs: TransactionInstruction[], signers: Keypair[]) => {
       const tx = new Transaction();
@@ -556,8 +589,11 @@ describe("juice_lock", () => {
         new TransactionInstruction({
           programId: lockProgram.programId,
           keys: [
-            { pubkey: svmOwner.publicKey, isSigner: true, isWritable: false },
+            { pubkey: svmOwner.publicKey, isSigner: true, isWritable: true },
+            { pubkey: svmLockCfg, isSigner: false, isWritable: false },
+            { pubkey: svmTreasury.publicKey, isSigner: false, isWritable: true },
             { pubkey: rec2, isSigner: false, isWritable: true },
+            { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
           ],
           data: extendData,
         }),

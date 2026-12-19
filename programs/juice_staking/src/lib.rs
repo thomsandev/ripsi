@@ -12,13 +12,9 @@ pub mod juice_staking {
 
     pub fn initialize_config(ctx: Context<InitializeStakeConfig>) -> Result<()> {
         let cfg = &mut ctx.accounts.stake_config;
-        if cfg.admin != Pubkey::default() {
-            require_keys_eq!(cfg.admin, ctx.accounts.admin.key(), StakingError::Unauthorized);
-        } else {
-            cfg.admin = ctx.accounts.admin.key();
-            cfg.paused = false;
-            cfg.bump = ctx.bumps.stake_config;
-        }
+        cfg.admin = ctx.accounts.admin.key();
+        cfg.paused = false;
+        cfg.bump = ctx.bumps.stake_config;
         Ok(())
     }
 
@@ -274,7 +270,8 @@ pub mod juice_staking {
         update_pool_rewards(pool, now)?;
         accrue_user_rewards(pool, user)?;
 
-        let paid = user.rewards_owed.min(ctx.accounts.reward_vault.amount);
+        let total_owed = user.rewards_owed;
+        let paid = total_owed.min(ctx.accounts.reward_vault.amount);
         require!(paid > 0, StakingError::NothingToClaim);
 
         let index_bytes = pool.index.to_le_bytes();
@@ -299,8 +296,7 @@ pub mod juice_staking {
             paid,
         )?;
 
-        user.rewards_owed = user
-            .rewards_owed
+        user.rewards_owed = total_owed
             .checked_sub(paid)
             .ok_or(StakingError::MathOverflow)?;
 
@@ -310,6 +306,16 @@ pub mod juice_staking {
             amount: paid,
             timestamp: now,
         });
+
+        if user.rewards_owed > 0 {
+            emit!(RewardsPartialEvent {
+                pool: pool.key(),
+                owner: user.owner,
+                paid,
+                remaining_owed: user.rewards_owed,
+                timestamp: now,
+            });
+        }
 
         Ok(())
     }
@@ -428,7 +434,7 @@ pub struct InitializeStakeConfig<'info> {
     #[account(mut)]
     pub admin: Signer<'info>,
     #[account(
-        init_if_needed,
+        init,
         payer = admin,
         space = 8 + StakeConfig::INIT_SPACE,
         seeds = [b"stake_config"],
@@ -652,6 +658,15 @@ pub struct RewardsClaimedEvent {
     pub pool: Pubkey,
     pub owner: Pubkey,
     pub amount: u64,
+    pub timestamp: i64,
+}
+
+#[event]
+pub struct RewardsPartialEvent {
+    pub pool: Pubkey,
+    pub owner: Pubkey,
+    pub paid: u64,
+    pub remaining_owed: u64,
     pub timestamp: i64,
 }
 

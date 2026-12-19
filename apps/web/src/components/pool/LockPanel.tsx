@@ -64,7 +64,12 @@ export function LockPanel({ pool, lpBalance, onSuccess }: LockPanelProps) {
         tier,
         amount: parsedAmount,
         nonce,
-        maxFeeLamports: lockCfg.feeLamports > 0n ? lockCfg.feeLamports : MAX_FEE_LAMPORTS,
+        maxFeeLamports:
+          lockCfg.feeLamports > 0n
+            ? tier === 5
+              ? lockCfg.feeLamports * 2n
+              : lockCfg.feeLamports
+            : MAX_FEE_LAMPORTS,
       });
 
       const sig = await sendAndConfirmWalletTx(connection, wallet, tx);

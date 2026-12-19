@@ -1869,6 +1869,11 @@
       "code": 6028,
       "name": "MathOverflow",
       "msg": "Math overflow"
+    },
+    {
+      "code": 6029,
+      "name": "AccountingUnderflow",
+      "msg": "Accounting underflow"
     }
   ],
   "types": [

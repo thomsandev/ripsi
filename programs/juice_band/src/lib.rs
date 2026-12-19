@@ -8,6 +8,7 @@ declare_id!("sxkZZiVbkvX92BeANWR1Awng3WQG1wbSuJtgiVS4Zhb");
 pub const BPS_DENOMINATOR: u128 = 10_000;
 pub const OBS_CAPACITY: usize = 16;
 pub const MAX_LIFETIME_UPPER_SECS: i64 = 90 * 86_400;
+pub const MAX_FEE_LAMPORTS: u64 = 50_000_000;
 
 #[program]
 pub mod juice_band {
@@ -41,6 +42,12 @@ pub mod juice_band {
         );
         require!(min_gap_secs >= 0, BandError::InvalidConfig);
         require!(protocol_fee_bps <= 500, BandError::InvalidConfig);
+        require!(
+            fee_entry_lamports <= MAX_FEE_LAMPORTS
+                && fee_exit_lamports <= MAX_FEE_LAMPORTS
+                && close_reward_lamports <= MAX_FEE_LAMPORTS,
+            BandError::InvalidConfig
+        );
 
         let cfg = &mut ctx.accounts.band_config;
         if cfg.admin != Pubkey::default() {
@@ -1121,12 +1128,16 @@ pub mod juice_band {
             )?;
         }
 
-        cfg.total_open_lamports = cfg.total_open_lamports.saturating_sub(pos.deposit_lamports);
+        cfg.total_open_lamports = cfg
+            .total_open_lamports
+            .checked_sub(pos.deposit_lamports)
+            .ok_or(BandError::AccountingUnderflow)?;
         ctx.accounts.owner_stats.open_lamports = ctx
             .accounts
             .owner_stats
             .open_lamports
-            .saturating_sub(pos.deposit_lamports);
+            .checked_sub(pos.deposit_lamports)
+            .ok_or(BandError::AccountingUnderflow)?;
 
         emit!(Closed {
             position: pos_key,
@@ -2134,4 +2145,6 @@ pub enum BandError {
     SlippageExceeded,
     #[msg("Math overflow")]
     MathOverflow,
+    #[msg("Accounting underflow")]
+    AccountingUnderflow,
 }
