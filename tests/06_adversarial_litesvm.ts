@@ -2217,7 +2217,8 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
           ],
           [admin]
         ),
-        "dca_fee_change_blocked_while_open"
+        "dca_fee_change_blocked_while_open",
+        /PositionsOpenCannotChangeFee|6027|0x178b/i
       );
 
       // Non-fee param change with open plan still succeeds
@@ -2523,7 +2524,8 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
           ],
           [admin]
         ),
-        "band_fee_change_blocked_while_open"
+        "band_fee_change_blocked_while_open",
+        /PositionsOpenCannotChangeFee|6030|0x178e/i
       );
 
       // Non-fee param change with open position still succeeds
