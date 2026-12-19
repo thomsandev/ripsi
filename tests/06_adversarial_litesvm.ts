@@ -2220,6 +2220,39 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
         "dca_fee_change_blocked_while_open"
       );
 
+      // Non-fee param change with open plan still succeeds
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: DCA_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: dcaCfg, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: dcaIxCoder.encode("init_config", {
+                keeper: keeper.publicKey,
+                treasury: treasury.publicKey,
+                paused: true,
+                min_interval_secs: new BN(10),
+                max_duration_secs: new BN(86_400),
+                keeper_fee_lamports: new BN(500_000),
+                protocol_fee_bps: 5,
+                min_fill_lamports: new BN(10_000_000),
+                max_fill_lamports: new BN("50000000000"),
+                max_plan_lamports: new BN("100000000000"),
+                max_owner_lamports: new BN("200000000000"),
+                max_total_lamports: new BN("1000000000000"),
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "dca_non_fee_param_change_allowed_while_open"
+      );
+
       assertTxOk(
         sendTx(
           svm,
@@ -2491,6 +2524,41 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
           [admin]
         ),
         "band_fee_change_blocked_while_open"
+      );
+
+      // Non-fee param change with open position still succeeds
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: BAND_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: bandCfg, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: bandIxCoder.encode("init_config", {
+                keeper: keeper.publicKey,
+                treasury: treasury.publicKey,
+                paused: true,
+                min_position_lamports: new BN(100_000_000),
+                max_position_lamports: new BN("100000000000"),
+                max_owner_lamports: new BN("500000000000"),
+                max_total_lamports: new BN("1000000000000"),
+                min_real_quote: new BN(1_000_000_000),
+                min_gap_secs: new BN(2),
+                max_lifetime_secs: new BN(7 * 86_400),
+                fee_entry_lamports: new BN(1_000_000),
+                fee_exit_lamports: new BN(1_000_000),
+                close_reward_lamports: new BN(500_000),
+                protocol_fee_bps: 5,
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "band_non_fee_param_change_allowed_while_open"
       );
 
       assertTxOk(
