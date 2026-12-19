@@ -844,6 +844,14 @@ export function normalizeLimitFraction(
     den /= g2;
   }
 
+  // Verify price is preserved within 1 bps: |num/den - rawNum/rawDen| / (rawNum/rawDen) <= 1e-4
+  const lhs = num * rawDen;
+  const rhs = rawNum * den;
+  const diff = lhs >= rhs ? lhs - rhs : rhs - lhs;
+  if (diff * 10_000n > rhs) {
+    throw new Error('Limit price ratio cannot be represented within u64 bounds within 1 bps tolerance.');
+  }
+
   return { limitNum: num, limitDen: den };
 }
 

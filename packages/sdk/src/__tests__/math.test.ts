@@ -321,20 +321,35 @@ describe('Band, Staking, and DCA math', () => {
     expect(rescaled.limitNum).toBeLessThanOrEqual(U64_MAX);
     expect(rescaled.limitDen).toBeLessThanOrEqual(U64_MAX);
     expect(rescaled.limitNum > 0n && rescaled.limitDen > 0n).toBe(true);
+    const lhs = rescaled.limitNum * pDen;
+    const rhs = pNum * rescaled.limitDen;
+    const diff = lhs >= rhs ? lhs - rhs : rhs - lhs;
+    expect(diff * 10_000n <= rhs).toBe(true);
 
-    // Throws when ratio rounds denominator to 0
+    // Throws when ratio rounds denominator to 0 or exceeds 1 bps tolerance
     expect(() => normalizeLimitFraction(1n << 120n, 1n)).toThrow();
+    expect(() => normalizeLimitFraction((1n << 80n) + 1n, 10_000n)).toThrow();
 
     const dipRungs = buildLadderPreset('dip', 600_000_000n, quote6, base18);
     expect(dipRungs).toHaveLength(3);
     expect(dipRungs.every((r) => r.side === 'buy')).toBe(true);
     expect(dipRungs.reduce((a, r) => a + r.amount, 0n)).toBe(600_000_000n);
     expect(dipRungs.every((r) => r.limitNum <= U64_MAX && r.limitDen <= U64_MAX)).toBe(true);
+    for (const r of dipRungs) {
+      const mult = BigInt((100 + r.pctOffset) * 100);
+      const origNum = quote6 * mult;
+      const origDen = base18 * 10_000n;
+      const rLhs = r.limitNum * origDen;
+      const rRhs = origNum * r.limitDen;
+      const rDiff = rLhs >= rRhs ? rLhs - rRhs : rRhs - rLhs;
+      expect(rDiff * 10_000n <= rRhs).toBe(true);
+    }
 
     const sellRungs = buildLadderPreset('band-sell', 1_000_000n, quote6, base18);
     expect(sellRungs).toHaveLength(3);
     expect(sellRungs.every((r) => r.side === 'sell')).toBe(true);
     expect(sellRungs.reduce((a, r) => a + r.amount, 0n)).toBe(1_000_000n);
+    expect(sellRungs.every((r) => r.limitNum <= U64_MAX && r.limitDen <= U64_MAX)).toBe(true);
   });
 
   it('quotes single-sided zap matching sequential swap + deposit', () => {
@@ -373,5 +388,13 @@ describe('Band, Staking, and DCA math', () => {
     );
     expect(bZap.swapOut).toBe(sellQ.userQuoteOut);
     expect(bZap.expectedLpOut).toBeGreaterThan(0n);
+    const postSellPool = {
+      baseReserve: sellQ.newBaseReserve,
+      quoteReserve: sellQ.newQuoteReserve,
+      lpSupply: pool.lpSupply,
+    };
+    const depFromSell = quoteDeposit(postSellPool, bZap.expectedLpOut, 0);
+    expect(depFromSell.baseIn).toBeLessThanOrEqual(bZap.depositBase + 1n);
+    expect(depFromSell.quoteIn).toBeLessThanOrEqual(bZap.depositQuote + 1n);
   });
 });
