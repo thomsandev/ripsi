@@ -2141,6 +2141,422 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
       expect(svm.getBalance(expAuth) ?? 0n).to.equal(0n);
       expect(BigInt(decodeAcc(dcaAccCoder, "DcaConfig", svm, dcaCfg).total_open_lamports.toString())).to.equal(0n);
       expect(BigInt(decodeAcc(dcaAccCoder, "DcaOwnerStats", svm, ownerStats).open_lamports.toString())).to.equal(0n);
+
+      // PositionsOpenCannotChangeFee: DCA open plan blocks fee change, closing unblocks it
+      const feeNonce = 4n;
+      const feePlan = pda([Buffer.from("dca"), owner.publicKey.toBuffer(), u64Le(feeNonce)], DCA_PROGRAM_ID);
+      const feeAuth = pda([Buffer.from("dca_auth"), feePlan.toBuffer()], DCA_PROGRAM_ID);
+      const feeInEsc = pda([Buffer.from("dca_in"), feePlan.toBuffer()], DCA_PROGRAM_ID);
+      const feeOutEsc = pda([Buffer.from("dca_out"), feePlan.toBuffer()], DCA_PROGRAM_ID);
+      const feeNow = svm.getClock().unixTimestamp;
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: DCA_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: dcaCfg, isSigner: false, isWritable: true },
+                { pubkey: pool, isSigner: false, isWritable: false },
+                { pubkey: quoteMint, isSigner: false, isWritable: false },
+                { pubkey: baseMint, isSigner: false, isWritable: false },
+                { pubkey: feePlan, isSigner: false, isWritable: true },
+                { pubkey: feeAuth, isSigner: false, isWritable: true },
+                { pubkey: feeInEsc, isSigner: false, isWritable: true },
+                { pubkey: feeOutEsc, isSigner: false, isWritable: true },
+                { pubkey: ownerQuote, isSigner: false, isWritable: true },
+                { pubkey: ownerStats, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: dcaIxCoder.encode("create_plan", {
+                nonce: new BN(feeNonce.toString()),
+                side: 0,
+                total_in: new BN("200000000"),
+                fills_total: 2,
+                interval_secs: new BN(60),
+                start_at: new BN(feeNow.toString()),
+                max_cost_bps: 300,
+                limit_num: new BN(0),
+                limit_den: new BN(0),
+              }),
+            }),
+          ],
+          [owner]
+        ),
+        "dca_open_for_fee_lock"
+      );
+
+      assertTxFail(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: DCA_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: dcaCfg, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: dcaIxCoder.encode("init_config", {
+                keeper: keeper.publicKey,
+                treasury: treasury.publicKey,
+                paused: false,
+                min_interval_secs: new BN(10),
+                max_duration_secs: new BN(86_400),
+                keeper_fee_lamports: new BN(600_000),
+                protocol_fee_bps: 5,
+                min_fill_lamports: new BN(10_000_000),
+                max_fill_lamports: new BN("50000000000"),
+                max_plan_lamports: new BN("100000000000"),
+                max_owner_lamports: new BN("200000000000"),
+                max_total_lamports: new BN("1000000000000"),
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "dca_fee_change_blocked_while_open"
+      );
+
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: DCA_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: owner.publicKey, isSigner: false, isWritable: true },
+                { pubkey: dcaCfg, isSigner: false, isWritable: true },
+                { pubkey: feePlan, isSigner: false, isWritable: true },
+                { pubkey: feeAuth, isSigner: false, isWritable: true },
+                { pubkey: feeInEsc, isSigner: false, isWritable: true },
+                { pubkey: feeOutEsc, isSigner: false, isWritable: true },
+                { pubkey: ownerQuote, isSigner: false, isWritable: true },
+                { pubkey: ownerBase, isSigner: false, isWritable: true },
+                { pubkey: ownerStats, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: dcaIxCoder.encode("close_plan", {}),
+            }),
+          ],
+          [owner]
+        ),
+        "dca_close_unblocks_fee_change"
+      );
+
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: DCA_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: dcaCfg, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: dcaIxCoder.encode("init_config", {
+                keeper: keeper.publicKey,
+                treasury: treasury.publicKey,
+                paused: false,
+                min_interval_secs: new BN(10),
+                max_duration_secs: new BN(86_400),
+                keeper_fee_lamports: new BN(600_000),
+                protocol_fee_bps: 5,
+                min_fill_lamports: new BN(10_000_000),
+                max_fill_lamports: new BN("50000000000"),
+                max_plan_lamports: new BN("100000000000"),
+                max_owner_lamports: new BN("200000000000"),
+                max_total_lamports: new BN("1000000000000"),
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "dca_fee_change_succeeds_after_close"
+      );
+    });
+
+    it("juice_band: PositionsOpenCannotChangeFee blocks fee change while open and allows after close", async () => {
+      const svm = setupSvm([
+        [AMM_PROGRAM_ID, "juice_amm"],
+        [BAND_PROGRAM_ID, "juice_band"],
+      ]);
+      const admin = Keypair.generate();
+      const treasury = Keypair.generate();
+      const keeper = Keypair.generate();
+      const owner = Keypair.generate();
+      for (const kp of [admin, treasury, keeper, owner]) {
+        svm.airdrop(kp.publicKey, 20_000_000_000n);
+      }
+
+      const baseMint = createMintInSvm(svm, admin, admin.publicKey, 6);
+      const quoteMint = createMintInSvm(svm, admin, admin.publicKey, 9);
+      const ammCfg = pda([Buffer.from("global_config")], AMM_PROGRAM_ID);
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: AMM_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: treasury.publicKey, isSigner: false, isWritable: false },
+                { pubkey: ammCfg, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: ammIxCoder.encode("initialize_config", {
+                lp_fee_bps: 20,
+                protocol_fee_bps: 5,
+                creator_fee_bps: 5,
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "band_fee_amm_cfg"
+      );
+
+      const pool = pda(
+        [Buffer.from("pool"), u16Le(0), admin.publicKey.toBuffer(), baseMint.toBuffer(), quoteMint.toBuffer()],
+        AMM_PROGRAM_ID
+      );
+      const lpMint = pda([Buffer.from("pool_lp_mint"), pool.toBuffer()], AMM_PROGRAM_ID);
+      const adminBase = createAtaAndMint(svm, admin, baseMint, admin.publicKey, admin, 10_000_000_000n);
+      const adminQuote = createAtaAndMint(svm, admin, quoteMint, admin.publicKey, admin, 10_000_000_000n);
+      const adminLp = getAssociatedTokenAddressSync(lpMint, admin.publicKey, false);
+      const poolBase = getAssociatedTokenAddressSync(baseMint, pool, true);
+      const poolQuote = getAssociatedTokenAddressSync(quoteMint, pool, true);
+      const poolLp = getAssociatedTokenAddressSync(lpMint, pool, true);
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: AMM_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: baseMint, isSigner: false, isWritable: false },
+                { pubkey: quoteMint, isSigner: false, isWritable: false },
+                { pubkey: pool, isSigner: false, isWritable: true },
+                { pubkey: lpMint, isSigner: false, isWritable: true },
+                { pubkey: poolBase, isSigner: false, isWritable: true },
+                { pubkey: poolQuote, isSigner: false, isWritable: true },
+                { pubkey: poolLp, isSigner: false, isWritable: true },
+                { pubkey: adminBase, isSigner: false, isWritable: true },
+                { pubkey: adminQuote, isSigner: false, isWritable: true },
+                { pubkey: adminLp, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: ASSOCIATED_TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: ammIxCoder.encode("create_pool", {
+                index: 0,
+                base_amount_in: new BN("5000000000"),
+                quote_amount_in: new BN("5000000000"),
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "band_fee_pool"
+      );
+
+      const bandCfg = pda([Buffer.from("band_config")], BAND_PROGRAM_ID);
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: BAND_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: bandCfg, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: bandIxCoder.encode("init_config", {
+                keeper: keeper.publicKey,
+                treasury: treasury.publicKey,
+                paused: false,
+                min_position_lamports: new BN(100_000_000),
+                max_position_lamports: new BN("100000000000"),
+                max_owner_lamports: new BN("500000000000"),
+                max_total_lamports: new BN("1000000000000"),
+                min_real_quote: new BN(1_000_000_000),
+                min_gap_secs: new BN(1),
+                max_lifetime_secs: new BN(7 * 86_400),
+                fee_entry_lamports: new BN(1_000_000),
+                fee_exit_lamports: new BN(1_000_000),
+                close_reward_lamports: new BN(500_000),
+                protocol_fee_bps: 5,
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "band_fee_init_cfg"
+      );
+
+      const ownerQuote = createAtaAndMint(svm, admin, quoteMint, owner.publicKey, admin, 2_000_000_000n);
+      const ownerBase = createAtaAndMint(svm, admin, baseMint, owner.publicKey, admin, 0n);
+      const ownerLp = createAtaAndMint(svm, admin, lpMint, owner.publicKey, admin, 0n);
+      const pos = pda([Buffer.from("band"), owner.publicKey.toBuffer(), u64Le(1n)], BAND_PROGRAM_ID);
+      const auth = pda([Buffer.from("auth"), pos.toBuffer()], BAND_PROGRAM_ID);
+      const baseEsc = pda([Buffer.from("base"), pos.toBuffer()], BAND_PROGRAM_ID);
+      const quoteEsc = pda([Buffer.from("quote"), pos.toBuffer()], BAND_PROGRAM_ID);
+      const lpEsc = pda([Buffer.from("lp"), pos.toBuffer()], BAND_PROGRAM_ID);
+      const ownerStats = pda([Buffer.from("owner"), owner.publicKey.toBuffer()], BAND_PROGRAM_ID);
+
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: BAND_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: bandCfg, isSigner: false, isWritable: true },
+                { pubkey: ammCfg, isSigner: false, isWritable: false },
+                { pubkey: pool, isSigner: false, isWritable: false },
+                { pubkey: baseMint, isSigner: false, isWritable: false },
+                { pubkey: quoteMint, isSigner: false, isWritable: false },
+                { pubkey: lpMint, isSigner: false, isWritable: false },
+                { pubkey: pos, isSigner: false, isWritable: true },
+                { pubkey: auth, isSigner: false, isWritable: true },
+                { pubkey: baseEsc, isSigner: false, isWritable: true },
+                { pubkey: quoteEsc, isSigner: false, isWritable: true },
+                { pubkey: lpEsc, isSigner: false, isWritable: true },
+                { pubkey: ownerQuote, isSigner: false, isWritable: true },
+                { pubkey: ownerStats, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: bandIxCoder.encode("create_position", {
+                nonce: new BN(1),
+                deposit_lamports: new BN(500_000_000),
+                cycles: 2,
+                lower_bps: 1000,
+                upper_bps: 1000,
+                hysteresis_bps: 200,
+                trailing: false,
+                withdraw_bps: 10_000,
+                wait_mode: 0,
+                min_gap_secs: new BN(1),
+                max_reentries_per_day: 3,
+                max_cost_bps: 250,
+                lifetime_secs: new BN(86_400),
+                centre_base: new BN(0),
+                centre_quote: new BN(0),
+              }),
+            }),
+          ],
+          [owner]
+        ),
+        "band_open_for_fee_lock"
+      );
+
+      assertTxFail(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: BAND_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: bandCfg, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: bandIxCoder.encode("init_config", {
+                keeper: keeper.publicKey,
+                treasury: treasury.publicKey,
+                paused: false,
+                min_position_lamports: new BN(100_000_000),
+                max_position_lamports: new BN("100000000000"),
+                max_owner_lamports: new BN("500000000000"),
+                max_total_lamports: new BN("1000000000000"),
+                min_real_quote: new BN(1_000_000_000),
+                min_gap_secs: new BN(1),
+                max_lifetime_secs: new BN(7 * 86_400),
+                fee_entry_lamports: new BN(2_000_000),
+                fee_exit_lamports: new BN(1_000_000),
+                close_reward_lamports: new BN(500_000),
+                protocol_fee_bps: 5,
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "band_fee_change_blocked_while_open"
+      );
+
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: BAND_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: owner.publicKey, isSigner: false, isWritable: true },
+                { pubkey: keeper.publicKey, isSigner: false, isWritable: true },
+                { pubkey: bandCfg, isSigner: false, isWritable: true },
+                { pubkey: pos, isSigner: false, isWritable: true },
+                { pubkey: auth, isSigner: false, isWritable: true },
+                { pubkey: baseEsc, isSigner: false, isWritable: true },
+                { pubkey: quoteEsc, isSigner: false, isWritable: true },
+                { pubkey: lpEsc, isSigner: false, isWritable: true },
+                { pubkey: ownerBase, isSigner: false, isWritable: true },
+                { pubkey: ownerQuote, isSigner: false, isWritable: true },
+                { pubkey: ownerLp, isSigner: false, isWritable: true },
+                { pubkey: ownerStats, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: bandIxCoder.encode("close", {}),
+            }),
+          ],
+          [owner]
+        ),
+        "band_close_unblocks_fee_change"
+      );
+
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: BAND_PROGRAM_ID,
+              keys: [
+                { pubkey: admin.publicKey, isSigner: true, isWritable: true },
+                { pubkey: bandCfg, isSigner: false, isWritable: true },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: bandIxCoder.encode("init_config", {
+                keeper: keeper.publicKey,
+                treasury: treasury.publicKey,
+                paused: false,
+                min_position_lamports: new BN(100_000_000),
+                max_position_lamports: new BN("100000000000"),
+                max_owner_lamports: new BN("500000000000"),
+                max_total_lamports: new BN("1000000000000"),
+                min_real_quote: new BN(1_000_000_000),
+                min_gap_secs: new BN(1),
+                max_lifetime_secs: new BN(7 * 86_400),
+                fee_entry_lamports: new BN(2_000_000),
+                fee_exit_lamports: new BN(1_000_000),
+                close_reward_lamports: new BN(500_000),
+                protocol_fee_bps: 5,
+              }),
+            }),
+          ],
+          [admin]
+        ),
+        "band_fee_change_succeeds_after_close"
+      );
     });
   });
 });

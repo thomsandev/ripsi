@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   MINIMUM_LIQUIDITY,
   STAKING_PRECISION,
+  allocateWeights,
   bandPrices,
+  buildLadderPreset,
   ceilDiv,
   computeBandFeeBudget,
   computeDcaSliceAmount,
@@ -10,6 +12,7 @@ import {
   integerSqrt,
   isInReentryZone,
   isOutOfBand,
+  normalizeLimitFraction,
   quoteBuy,
   quoteBuyExactQuoteIn,
   quoteCreatePool,
@@ -17,6 +20,7 @@ import {
   quoteDepositFromSide,
   quoteSell,
   quoteWithdraw,
+  quoteZapSingleSide,
   validateBandDraft,
   validateDcaDraft,
 } from '../index.js';
@@ -287,5 +291,87 @@ describe('Band, Staking, and DCA math', () => {
     expect(res.notionalLamports).toBe(1_000_000_000n);
     expect(res.perFillLamports).toBe(250_000_000n);
     expect(res.keeperFeeBudget).toBe(4_000_000n);
+  });
+
+  it('allocates weights with exact remainder handling', () => {
+    const out = allocateWeights(100n, [1, 2, 3]);
+    expect(out).toEqual([16n, 33n, 51n]);
+    expect(out.reduce((a, b) => a + b, 0n)).toBe(100n);
+
+    // Trailing zero weight should not receive remainder
+    expect(allocateWeights(10n, [1, 2, 0])).toEqual([3n, 7n, 0n]);
+    expect(() => allocateWeights(100n, [1, -1])).toThrow();
+  });
+
+  it('normalizes limit fractions and builds ladder presets for 6/9-decimal reserves near 1e18', () => {
+    const U64_MAX = (1n << 64n) - 1n;
+    // 1e18 * 11_000 would overflow u64 without GCD/rescaling
+    const base18 = 1_000_000_000_000_000_000n; // 1e18 (9-dec huge reserve)
+    const quote6 = 500_000_000_000_000_000n; // 5e17 (6-dec scaled reserve)
+    const norm = normalizeLimitFraction(quote6 * 9_000n, base18 * 10_000n);
+    expect(norm.limitNum).toBeLessThanOrEqual(U64_MAX);
+    expect(norm.limitDen).toBeLessThanOrEqual(U64_MAX);
+    expect(norm.limitNum).toBe(9n);
+    expect(norm.limitDen).toBe(20n);
+
+    // Rescaling non-reducible huge primes near 1e18 * 10_000
+    const pNum = 1_000_000_000_000_000_003n * 9_000n;
+    const pDen = 1_000_000_000_000_000_009n * 10_000n;
+    const rescaled = normalizeLimitFraction(pNum, pDen);
+    expect(rescaled.limitNum).toBeLessThanOrEqual(U64_MAX);
+    expect(rescaled.limitDen).toBeLessThanOrEqual(U64_MAX);
+    expect(rescaled.limitNum > 0n && rescaled.limitDen > 0n).toBe(true);
+
+    // Throws when ratio rounds denominator to 0
+    expect(() => normalizeLimitFraction(1n << 120n, 1n)).toThrow();
+
+    const dipRungs = buildLadderPreset('dip', 600_000_000n, quote6, base18);
+    expect(dipRungs).toHaveLength(3);
+    expect(dipRungs.every((r) => r.side === 'buy')).toBe(true);
+    expect(dipRungs.reduce((a, r) => a + r.amount, 0n)).toBe(600_000_000n);
+    expect(dipRungs.every((r) => r.limitNum <= U64_MAX && r.limitDen <= U64_MAX)).toBe(true);
+
+    const sellRungs = buildLadderPreset('band-sell', 1_000_000n, quote6, base18);
+    expect(sellRungs).toHaveLength(3);
+    expect(sellRungs.every((r) => r.side === 'sell')).toBe(true);
+    expect(sellRungs.reduce((a, r) => a + r.amount, 0n)).toBe(1_000_000n);
+  });
+
+  it('quotes single-sided zap matching sequential swap + deposit', () => {
+    const pool = {
+      baseReserve: 100_000_000_000n,
+      quoteReserve: 10_000_000_000n,
+      lpSupply: 31_622_776_601n,
+      ...defaultFees,
+    };
+
+    // Quote-side single zap
+    const qZap = quoteZapSingleSide('quote', 1_000_000_000n, pool);
+    const buyQ = quoteBuyExactQuoteIn(
+      { baseReserve: pool.baseReserve, quoteReserve: pool.quoteReserve },
+      defaultFees,
+      qZap.swapIn,
+      0,
+    );
+    expect(qZap.swapOut).toBe(buyQ.baseAmountOut);
+    const postBuyPool = {
+      baseReserve: buyQ.newBaseReserve,
+      quoteReserve: buyQ.newQuoteReserve,
+      lpSupply: pool.lpSupply,
+    };
+    const depFromBuy = quoteDeposit(postBuyPool, qZap.expectedLpOut, 0);
+    expect(depFromBuy.baseIn).toBeLessThanOrEqual(qZap.depositBase + 1n);
+    expect(depFromBuy.quoteIn).toBeLessThanOrEqual(qZap.depositQuote + 1n);
+
+    // Base-side single zap
+    const bZap = quoteZapSingleSide('base', 5_000_000_000n, pool);
+    const sellQ = quoteSell(
+      { baseReserve: pool.baseReserve, quoteReserve: pool.quoteReserve },
+      defaultFees,
+      bZap.swapIn,
+      0,
+    );
+    expect(bZap.swapOut).toBe(sellQ.userQuoteOut);
+    expect(bZap.expectedLpOut).toBeGreaterThan(0n);
   });
 });

@@ -775,6 +775,43 @@ describe('services/api (@ripsi/api)', () => {
     expect(dcaPoolRes.statusCode).toBe(200);
     expect(dcaPoolRes.json().plansCount).toBe(1);
 
+    // 10b. /v1/boosts, /v1/orders, /v1/lp/pools, /v1/wallets/:w/history
+    const boostsRes = await app.inject({ method: 'GET', url: '/v1/boosts' });
+    expect(boostsRes.statusCode).toBe(200);
+    const boostsBody = boostsRes.json();
+    expect(Array.isArray(boostsBody.boosts)).toBe(true);
+    if (boostsBody.boosts.length > 0) {
+      const b0 = boostsBody.boosts[0];
+      expect(b0.rewardSymbol).toBeTruthy();
+      expect(b0.totalRewards).not.toBe(b0.totalStaked);
+    }
+
+    const ordersRes = await app.inject({
+      method: 'GET',
+      url: `/v1/orders?owner=${owner.toBase58()}`,
+    });
+    expect(ordersRes.statusCode).toBe(200);
+    expect(Array.isArray(ordersRes.json().orders)).toBe(true);
+
+    const lpPoolsRes = await app.inject({ method: 'GET', url: '/v1/lp/pools' });
+    expect(lpPoolsRes.statusCode).toBe(200);
+    expect(lpPoolsRes.json().pools.length).toBeGreaterThanOrEqual(1);
+
+    const histRes = await app.inject({
+      method: 'GET',
+      url: `/v1/wallets/${owner.toBase58()}/history`,
+    });
+    expect(histRes.statusCode).toBe(200);
+    const histItems = histRes.json().items as Array<{
+      kind: string;
+      amountText: string;
+    }>;
+    expect(histItems.length).toBeGreaterThanOrEqual(1);
+    const dcaHist = histItems.find((h) => h.kind === 'dca');
+    if (dcaHist) {
+      expect(dcaHist.amountText).toContain('SOL');
+    }
+
     // 11. SSE /v1/stream (real HTTP connection, immediate hello + live trade event, clean close)
     const baseUrl = await app.listen({ port: 0, host: '127.0.0.1' });
     const controller = new AbortController();
