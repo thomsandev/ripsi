@@ -6,13 +6,14 @@ import {
   buildCloseDcaPlanTx,
   buildCreateDcaPlanIx,
   buildLadderPreset,
+  normalizeLimitFraction,
   type LadderPresetId,
   type LimitOrderDto,
   type PoolDto,
 } from '@ripsi/sdk';
 import { getOrders } from '../../lib/api';
 import { fetchOnChainDcaConfig, sendAndConfirmWalletTx } from '../../lib/chain';
-import { formatPrice, formatUnits, parseUnits } from '../../lib/format';
+import { formatDurationSecs, formatPrice, formatUnits, parseUnits } from '../../lib/format';
 import { Badge } from '../Badge';
 import { useToast } from '../../context/ToastContext';
 
@@ -34,8 +35,30 @@ export function OrdersPanel({
   const [limitOffsetPct, setLimitOffsetPct] = useState<number>(-10);
   const [preset, setPreset] = useState<LadderPresetId>('dip');
   const [submitting, setSubmitting] = useState(false);
+  const [dcaCfg, setDcaCfg] = useState<{
+    minIntervalSecs: number;
+    maxDurationSecs: number;
+    keeperFeeLamports: bigint;
+  } | null>(null);
 
   const [myOrders, setMyOrders] = useState<LimitOrderDto[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchOnChainDcaConfig(connection)
+      .then((cfg) => {
+        if (!active) return;
+        setDcaCfg({
+          minIntervalSecs: cfg.minIntervalSecs,
+          maxDurationSecs: cfg.maxDurationSecs,
+          keeperFeeLamports: cfg.keeperFeeLamports,
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [connection]);
 
   const loadOrders = useCallback(async () => {
     try {
@@ -53,31 +76,62 @@ export function OrdersPanel({
     loadOrders();
   }, [loadOrders]);
 
-  const inDecimals = side === 'buy' || (mode === 'ladder' && preset === 'dip')
-    ? pool.quoteDecimals
-    : pool.decimals;
-  const inSymbol = side === 'buy' || (mode === 'ladder' && preset === 'dip')
-    ? pool.quoteSymbol
-    : pool.symbol;
+  const activeSide: 'buy' | 'sell' =
+    mode === 'ladder' ? (preset === 'dip' ? 'buy' : 'sell') : side;
+  const inDecimals = activeSide === 'buy' ? pool.quoteDecimals : pool.decimals;
+  const inSymbol = activeSide === 'buy' ? pool.quoteSymbol : pool.symbol;
 
   const parsedBudget = parseUnits(amountStr, inDecimals) ?? 0n;
   const spotNum = BigInt(pool.quoteReserve) > 0n ? BigInt(pool.quoteReserve) : 1n;
   const spotDen = BigInt(pool.baseReserve) > 0n ? BigInt(pool.baseReserve) : 1n;
 
-  const ladderRungs = useMemo(() => {
-    if (mode !== 'ladder' || parsedBudget <= 0n) return [];
-    const activePreset: LadderPresetId = preset === 'blank' ? 'dip' : preset;
-    return buildLadderPreset(activePreset, parsedBudget, spotNum, spotDen);
+  const ladderResult = useMemo(() => {
+    if (mode !== 'ladder' || parsedBudget <= 0n) return { rungs: [], error: null as string | null };
+    try {
+      return {
+        rungs: buildLadderPreset(preset, parsedBudget, spotNum, spotDen),
+        error: null as string | null,
+      };
+    } catch (err) {
+      return {
+        rungs: [],
+        error: err instanceof Error ? err.message : 'Unable to encode ladder limit prices',
+      };
+    }
   }, [mode, preset, parsedBudget, spotNum, spotDen]);
+
+  const ladderRungs = ladderResult.rungs;
 
   const singleLimit = useMemo(() => {
     const mult = Math.max(100, Math.round((100 + limitOffsetPct) * 100));
-    return {
-      num: spotNum * BigInt(mult),
-      den: spotDen * 10_000n,
-      targetPrice: pool.priceQuote * (1 + limitOffsetPct / 100),
-    };
+    try {
+      const { limitNum, limitDen } = normalizeLimitFraction(
+        spotNum * BigInt(mult),
+        spotDen * 10_000n,
+      );
+      return {
+        num: limitNum,
+        den: limitDen,
+        targetPrice: pool.priceQuote * (1 + limitOffsetPct / 100),
+        error: null as string | null,
+      };
+    } catch (err) {
+      return {
+        num: 0n,
+        den: 1n,
+        targetPrice: pool.priceQuote * (1 + limitOffsetPct / 100),
+        error: err instanceof Error ? err.message : 'Unable to encode limit price',
+      };
+    }
   }, [spotNum, spotDen, limitOffsetPct, pool.priceQuote]);
+
+  const limitError = mode === 'limit' ? singleLimit.error : ladderResult.error;
+  const intervalSecs = dcaCfg?.minIntervalSecs ?? 60;
+  const expiresSecs = dcaCfg?.maxDurationSecs ?? intervalSecs * 2;
+  const activeRungsCount =
+    mode === 'limit' ? 1 : ladderRungs.filter((r) => r.amount > 0n).length;
+  const totalKeeperFeeLamports =
+    dcaCfg != null ? dcaCfg.keeperFeeLamports * 2n * BigInt(activeRungsCount) : null;
 
   async function handleSubmit() {
     if (!wallet.publicKey || parsedBudget <= 0n) return;
@@ -319,17 +373,44 @@ export function OrdersPanel({
 
       {mode === 'ladder' && ladderRungs.length > 0 && (
         <div className="rounded border border-[var(--line)] bg-[var(--ink-0)] p-2 space-y-1">
-          {ladderRungs.map((r) => (
-            <div key={r.id} className="flex items-center justify-between font-num text-[11px]">
-              <span className={r.side === 'buy' ? 'text-[var(--up)]' : 'text-[var(--down)]'}>
-                {r.side.toUpperCase()} {r.pctOffset > 0 ? `+${r.pctOffset}%` : `${r.pctOffset}%`}
-              </span>
-              <span className="text-[var(--text-1)]">
-                {formatUnits(r.amount, inDecimals, 4)} {inSymbol}
-              </span>
-            </div>
-          ))}
+          {ladderRungs.map((r) => {
+            const rungDecimals = r.side === 'buy' ? pool.quoteDecimals : pool.decimals;
+            const rungSymbol = r.side === 'buy' ? pool.quoteSymbol : pool.symbol;
+            return (
+              <div key={r.id} className="flex items-center justify-between font-num text-[11px]">
+                <span className={r.side === 'buy' ? 'text-[var(--up)]' : 'text-[var(--down)]'}>
+                  {r.side.toUpperCase()} {r.pctOffset > 0 ? `+${r.pctOffset}%` : `${r.pctOffset}%`}
+                </span>
+                <span className="text-[var(--text-1)]">
+                  {formatUnits(r.amount, rungDecimals, 4)} {rungSymbol}
+                </span>
+              </div>
+            );
+          })}
         </div>
+      )}
+
+      <div className="rounded border border-[var(--line)] bg-[var(--ink-0)] p-2 space-y-1 text-[11px]">
+        <div className="flex items-center justify-between text-[var(--text-2)]">
+          <span>Execution</span>
+          <span className="font-num">
+            Limit DCA (2 fills, {intervalSecs}s apart, expires in {formatDurationSecs(expiresSecs)})
+          </span>
+        </div>
+        <div className="flex items-center justify-between text-[var(--text-2)]">
+          <span>Total keeper fees</span>
+          <span className="font-num text-[var(--text-1)]">
+            {totalKeeperFeeLamports != null
+              ? `${formatUnits(totalKeeperFeeLamports, 9, 5)} SOL (${activeRungsCount} × 2 fills)`
+              : '–'}
+          </span>
+        </div>
+      </div>
+
+      {limitError && (
+        <p className="rounded border border-[var(--warn)]/40 bg-[var(--warn-wash)] px-2.5 py-1.5 text-[11px] text-[var(--warn)]">
+          {limitError}
+        </p>
       )}
 
       {!wallet.connected ? (
@@ -343,7 +424,7 @@ export function OrdersPanel({
       ) : (
         <button
           type="button"
-          disabled={submitting || parsedBudget <= 0n}
+          disabled={submitting || parsedBudget <= 0n || limitError != null}
           onClick={handleSubmit}
           className="w-full h-9 rounded bg-[var(--brand)] font-bold text-[var(--on-brand)] disabled:opacity-40 cursor-pointer"
         >

@@ -70,8 +70,7 @@ export function DocsPage() {
         <section className="surface-card p-4 space-y-2">
           <h2 className="text-sm font-bold text-[var(--text-1)]">Security & Audits</h2>
           <p className="text-[var(--text-2)] leading-relaxed">
-            All 5 programs are verified with LiteSVM adversarial suites (checked u128 math,
-            64-step bisection, rent-exemption guards, and strict owner/mint constraints).
+            Unaudited. Tested with LiteSVM adversarial suites.
           </p>
         </section>
       </div>

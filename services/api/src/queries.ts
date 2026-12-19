@@ -1012,6 +1012,7 @@ export function queryStakePools(
         uiAmount,
       },
       rewardRateScaled: r.reward_rate_scaled,
+      lastUpdateTs: r.last_update_ts,
       periodFinishTs: r.period_finish_ts,
       stakers: r.staker_count,
       aprPct,
@@ -1452,8 +1453,14 @@ export function queryBoosts(db: DatabaseSync, solUsd = DEFAULT_SOL_USD): BoostDt
   const stakeRes = queryStakePools(db, solUsd);
   const nowSec = Math.floor(Date.now() / 1000);
   const poolsByLp = new Map<string, PoolRow>();
+  const poolsByBaseMint = new Map<string, PoolRow>();
   const allPools = db.prepare('SELECT * FROM pools').all() as unknown as PoolRow[];
-  for (const p of allPools) poolsByLp.set(p.lp_mint, p);
+  for (const p of allPools) {
+    poolsByLp.set(p.lp_mint, p);
+    if (!poolsByBaseMint.has(p.base_mint)) {
+      poolsByBaseMint.set(p.base_mint, p);
+    }
+  }
 
   return stakeRes.pools
     .filter((sp) => sp.kind === 'lp' || poolsByLp.has(sp.stakeMint))
@@ -1467,18 +1474,25 @@ export function queryBoosts(db: DatabaseSync, solUsd = DEFAULT_SOL_USD): BoostDt
       } else {
         riskTags.push('thin_market');
       }
-      const durationSecs = Math.max(0, sp.periodFinishTs - nowSec);
+      const startAt = sp.lastUpdateTs ?? 0;
+      const durationSecs = Math.max(0, sp.periodFinishTs - startAt);
+      const totalRewardsBig =
+        (BigInt(sp.rewardRateScaled) * BigInt(durationSecs)) / STAKING_PRECISION;
+      const rewardSymbol =
+        sp.rewardMint === NATIVE_MINT_STR
+          ? 'SOL'
+          : (poolsByBaseMint.get(sp.rewardMint)?.symbol ?? sp.rewardMint.slice(0, 4));
       return {
         id: sp.address,
         stakePoolAddress: sp.address,
         ammPoolAddress: amm?.address ?? null,
         lpMint: sp.stakeMint,
         rewardMint: sp.rewardMint,
-        rewardSymbol: sp.rewardMint.slice(0, 4),
-        totalRewards: sp.totalStaked.amount,
+        rewardSymbol,
+        totalRewards: totalRewardsBig.toString(),
         rewardRateScaled: sp.rewardRateScaled,
         durationSecs,
-        startAt: nowSec,
+        startAt,
         endAt: sp.periodFinishTs,
         totalStaked: sp.totalStaked.amount,
         stakers: sp.stakers,
@@ -1561,11 +1575,46 @@ export function queryLpOpenPools(db: DatabaseSync, solUsd = DEFAULT_SOL_USD): Lp
   });
 }
 
+function formatRawUnits(raw: string, decimals: number, maxFrac = 4): string {
+  try {
+    const v = BigInt(raw);
+    const scale = 10n ** BigInt(decimals);
+    const whole = v / scale;
+    const rem = v % scale;
+    if (rem === 0n) return whole.toString();
+    const frac = rem.toString().padStart(decimals, '0').slice(0, maxFrac).replace(/0+$/, '');
+    return frac.length > 0 ? `${whole}.${frac}` : whole.toString();
+  } catch {
+    return raw;
+  }
+}
+
 export function queryWalletHistory(db: DatabaseSync, wallet: string): WalletHistoryItemDto[] {
   const items: WalletHistoryItemDto[] = [];
+  const poolMeta = new Map<
+    string,
+    { symbol: string; quoteSymbol: string; decimals: number; quoteDecimals: number }
+  >();
+  const poolRows = db
+    .prepare('SELECT address, symbol, quote_symbol, decimals, quote_decimals FROM pools')
+    .all() as unknown as Array<{
+    address: string;
+    symbol: string | null;
+    quote_symbol: string | null;
+    decimals: number | null;
+    quote_decimals: number | null;
+  }>;
+  for (const p of poolRows) {
+    poolMeta.set(p.address, {
+      symbol: p.symbol ?? 'BASE',
+      quoteSymbol: p.quote_symbol ?? 'SOL',
+      decimals: p.decimals ?? 9,
+      quoteDecimals: p.quote_decimals ?? 9,
+    });
+  }
 
   const trades = db
-    .prepare('SELECT sig, ix, pool, side, base_amount, quote_amount, block_time FROM trades WHERE trader = ? ORDER BY block_time DESC LIMIT 50')
+    .prepare('SELECT sig, ix, pool, side, base_amount, quote_amount, ts FROM trades WHERE trader = ? ORDER BY ts DESC LIMIT 50')
     .all(wallet) as unknown as Array<{
       sig: string;
       ix: number;
@@ -1573,16 +1622,19 @@ export function queryWalletHistory(db: DatabaseSync, wallet: string): WalletHist
       side: string;
       base_amount: string;
       quote_amount: string;
-      block_time: number;
+      ts: number;
     }>;
   for (const t of trades) {
+    const meta = poolMeta.get(t.pool);
+    const qAmt = formatRawUnits(t.quote_amount, meta?.quoteDecimals ?? 9);
+    const bAmt = formatRawUnits(t.base_amount, meta?.decimals ?? 9);
     items.push({
       id: `trade:${t.sig}:${t.ix}`,
       kind: 'swap',
       pool: t.pool,
       summary: `${t.side.toUpperCase()} swap`,
-      amountText: `${t.quote_amount} quote / ${t.base_amount} base`,
-      timestamp: t.block_time,
+      amountText: `${qAmt} ${meta?.quoteSymbol ?? 'SOL'} / ${bAmt} ${meta?.symbol ?? 'BASE'}`,
+      timestamp: t.ts,
       status: 'confirmed',
       signature: t.sig,
     });
@@ -1595,7 +1647,7 @@ export function queryWalletHistory(db: DatabaseSync, wallet: string): WalletHist
       kind: 'lock',
       pool: l.pool,
       summary: `LP Lock (Tier ${l.tier})`,
-      amountText: `${l.amount} LP`,
+      amountText: `${formatRawUnits(l.amount, l.lpDecimals ?? 9)} LP`,
       timestamp: l.startAt,
       status: l.status,
       signature: null,
@@ -1604,12 +1656,16 @@ export function queryWalletHistory(db: DatabaseSync, wallet: string): WalletHist
 
   const dcas = queryDcaPlans(db, { owner: wallet, status: 'all' });
   for (const d of dcas) {
+    const meta = poolMeta.get(d.pool);
+    const isBuy = d.side === 'buy';
+    const dec = isBuy ? (meta?.quoteDecimals ?? 9) : (meta?.decimals ?? 9);
+    const sym = isBuy ? (meta?.quoteSymbol ?? 'SOL') : (meta?.symbol ?? 'BASE');
     items.push({
       id: `dca:${d.address}`,
       kind: 'dca',
       pool: d.pool,
       summary: `${d.side.toUpperCase()} DCA (${d.fillsDone}/${d.fillsTotal})`,
-      amountText: d.totalIn,
+      amountText: `${formatRawUnits(d.totalIn, dec)} ${sym}`,
       timestamp: d.createdAt,
       status: d.status,
       signature: null,
@@ -1618,12 +1674,13 @@ export function queryWalletHistory(db: DatabaseSync, wallet: string): WalletHist
 
   const bands = queryBandPositions(db, { owner: wallet, status: 'all' });
   for (const b of bands) {
+    const meta = poolMeta.get(b.pool);
     items.push({
       id: `band:${b.address}`,
       kind: 'band',
       pool: b.pool,
       summary: `Band (-${b.lowerBps}/+${b.upperBps} bps)`,
-      amountText: b.depositLamports,
+      amountText: `${formatRawUnits(b.depositLamports, meta?.quoteDecimals ?? 9)} ${meta?.quoteSymbol ?? 'SOL'}`,
       timestamp: b.createdAt,
       status: b.status,
       signature: null,

@@ -23,6 +23,8 @@ export function LockPanel({ pool, lpBalance, onSuccess }: LockPanelProps) {
   const [feeLamports, setFeeLamports] = useState<bigint | null>(null);
   const [pausedNew, setPausedNew] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [foreverAck, setForeverAck] = useState(false);
+  const [foreverTyped, setForeverTyped] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -47,9 +49,10 @@ export function LockPanel({ pool, lpBalance, onSuccess }: LockPanelProps) {
 
   const parsedAmount = parseUnits(amountStr, 9);
   const insufficient = wallet.publicKey != null && parsedAmount != null && parsedAmount > lpBalance;
+  const foreverConfirmed = tier !== 5 || (foreverAck && foreverTyped.trim() === 'FOREVER');
 
   async function handleLock() {
-    if (!wallet.publicKey || !parsedAmount || parsedAmount <= 0n || insufficient || pausedNew) {
+    if (!wallet.publicKey || !parsedAmount || parsedAmount <= 0n || insufficient || pausedNew || !foreverConfirmed) {
       return;
     }
     setSubmitting(true);
@@ -64,7 +67,7 @@ export function LockPanel({ pool, lpBalance, onSuccess }: LockPanelProps) {
         tier,
         amount: parsedAmount,
         nonce,
-        confirmedForever: tier === 5,
+        confirmedForever: tier === 5 && foreverConfirmed,
         maxFeeLamports:
           lockCfg.feeLamports > 0n
             ? tier === 5
@@ -143,7 +146,13 @@ export function LockPanel({ pool, lpBalance, onSuccess }: LockPanelProps) {
             <button
               key={item.tier}
               type="button"
-              onClick={() => setTier(item.tier)}
+              onClick={() => {
+                setTier(item.tier);
+                if (item.tier !== 5) {
+                  setForeverAck(false);
+                  setForeverTyped('');
+                }
+              }}
               className={`rounded-lg border px-2 py-2 text-center text-xs transition-colors ${
                 tier === item.tier
                   ? 'border-[var(--brand-line)] bg-[var(--brand-wash)] text-[var(--brand)] font-bold'
@@ -182,6 +191,31 @@ export function LockPanel({ pool, lpBalance, onSuccess }: LockPanelProps) {
         </div>
       </dl>
 
+      {tier === 5 && (
+        <div className="space-y-2 rounded-lg border border-[var(--warn)]/40 bg-[var(--warn-wash)] p-3 text-xs">
+          <p className="font-semibold text-[var(--warn)]">
+            Irreversible Forever Lock (2x fee): LP tokens locked at Tier 5 can never be unlocked or
+            withdrawn.
+          </p>
+          <label className="flex items-center gap-2 text-[var(--text-1)] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={foreverAck}
+              onChange={(e) => setForeverAck(e.target.checked)}
+              className="accent-[var(--warn)]"
+            />
+            <span>I understand this lock is permanent and cannot be undone</span>
+          </label>
+          <input
+            type="text"
+            value={foreverTyped}
+            onChange={(e) => setForeverTyped(e.target.value)}
+            placeholder='Type "FOREVER" to confirm'
+            className="h-8 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-2.5 font-num text-xs text-[var(--text-1)]"
+          />
+        </div>
+      )}
+
       {insufficient && (
         <p className="rounded-lg border border-[var(--warn)]/40 bg-[var(--warn-wash)] px-3 py-2 text-xs text-[var(--warn)]">
           Amount exceeds your wallet LP balance.
@@ -196,7 +230,13 @@ export function LockPanel({ pool, lpBalance, onSuccess }: LockPanelProps) {
       <button
         type="button"
         disabled={
-          !wallet.publicKey || !parsedAmount || parsedAmount <= 0n || insufficient || pausedNew || submitting
+          !wallet.publicKey ||
+          !parsedAmount ||
+          parsedAmount <= 0n ||
+          insufficient ||
+          pausedNew ||
+          !foreverConfirmed ||
+          submitting
         }
         onClick={handleLock}
         className="w-full rounded-lg bg-[var(--brand)] py-3 text-sm font-bold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hi)] disabled:cursor-not-allowed disabled:bg-[var(--ink-3)] disabled:text-[var(--text-3)]"

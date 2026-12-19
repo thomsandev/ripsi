@@ -187,6 +187,7 @@ export interface StakePoolDto {
     uiAmount: number;
   };
   rewardRateScaled: string;
+  lastUpdateTs?: number;
   periodFinishTs: number;
   stakers: number;
   aprPct: number | null;
@@ -399,7 +400,7 @@ export interface BoostPositionsResponseDto {
   positions: BoostPositionDto[];
 }
 
-export type LadderPresetId = 'dip' | 'speeds' | 'band-sell' | 'blank';
+export type LadderPresetId = 'dip' | 'band-sell';
 
 export interface LadderRungDto {
   id: string;

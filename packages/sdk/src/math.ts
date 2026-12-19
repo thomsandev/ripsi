@@ -806,8 +806,49 @@ export function allocateWeights(budget: bigint, weights: number[]): bigint[] {
   return out;
 }
 
+const U64_MAX = (1n << 64n) - 1n;
+
+export function gcdBigInt(a: bigint, b: bigint): bigint {
+  let x = a < 0n ? -a : a;
+  let y = b < 0n ? -b : b;
+  while (y !== 0n) {
+    const t = x % y;
+    x = y;
+    y = t;
+  }
+  return x === 0n ? 1n : x;
+}
+
+export function normalizeLimitFraction(
+  rawNum: bigint,
+  rawDen: bigint,
+): { limitNum: bigint; limitDen: bigint } {
+  if (rawNum <= 0n || rawDen <= 0n) {
+    throw new Error('Limit price numerator and denominator must be positive.');
+  }
+  const g = gcdBigInt(rawNum, rawDen);
+  let num = rawNum / g;
+  let den = rawDen / g;
+
+  if (num > U64_MAX || den > U64_MAX) {
+    const maxVal = num > den ? num : den;
+    // Scale both down by ceil(maxVal / U64_MAX)
+    const divisor = (maxVal + U64_MAX - 1n) / U64_MAX;
+    num = num / divisor;
+    den = den / divisor;
+    if (num <= 0n || den <= 0n || num > U64_MAX || den > U64_MAX) {
+      throw new Error('Limit price ratio cannot be represented within u64 bounds.');
+    }
+    const g2 = gcdBigInt(num, den);
+    num /= g2;
+    den /= g2;
+  }
+
+  return { limitNum: num, limitDen: den };
+}
+
 export function buildLadderPreset(
-  preset: 'dip' | 'speeds' | 'band-sell' | 'blank',
+  preset: 'dip' | 'band-sell',
   budget: bigint,
   spotNum: bigint,
   spotDen: bigint,
@@ -821,9 +862,8 @@ export function buildLadderPreset(
 }> {
   if (budget <= 0n || spotNum <= 0n || spotDen <= 0n) return [];
   const makeLimit = (pctOffset: number) => {
-    const num = spotNum * BigInt(Math.max(100, Math.round((100 + pctOffset) * 100)));
-    const den = spotDen * 10_000n;
-    return { limitNum: num, limitDen: den };
+    const factor = Math.max(100, Math.round((100 + pctOffset) * 100));
+    return normalizeLimitFraction(spotNum * BigInt(factor), spotDen * 10_000n);
   };
 
   if (preset === 'dip') {
@@ -848,7 +888,7 @@ export function buildLadderPreset(
       ...makeLimit(pct),
     }));
   }
-  return [];
+  throw new Error(`Unsupported ladder preset: ${String(preset)}`);
 }
 
 export function quoteZapSingleSide(

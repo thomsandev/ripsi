@@ -1,11 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useConnection, useWallet } from '@solana/wallet-adapter-react';
-import { PublicKey } from '@solana/web3.js';
+import { PublicKey, Transaction } from '@solana/web3.js';
 import {
+  buildBuyIx,
+  buildDepositIx,
   buildDepositTx,
+  buildSellIx,
   buildWithdrawTx,
   quoteDepositFromSide,
   quoteWithdraw,
+  quoteZapSingleSide,
   type PoolDto,
 } from '@ripsi/sdk';
 import { fetchAmmConfigAndPool, isWsolMint, sendAndConfirmWalletTx } from '../../lib/chain';
@@ -33,7 +37,7 @@ export function LiquidityPanel({
   const wallet = useWallet();
   const { pushToast } = useToast();
 
-  const [mode, setMode] = useState<'deposit' | 'withdraw'>('deposit');
+  const [mode, setMode] = useState<'deposit' | 'zap' | 'withdraw'>('deposit');
   const [depositSide, setDepositSide] = useState<'quote' | 'base'>('quote');
   const [amountStr, setAmountStr] = useState('');
   const [slippageBps, setSlippageBps] = useState(100);
@@ -84,6 +88,38 @@ export function LiquidityPanel({
     }
   }, [mode, amountStr, reserves, slippageBps]);
 
+  const zapQuote = useMemo(() => {
+    if (mode !== 'zap') return { quote: null, error: null };
+    const dec = depositSide === 'quote' ? pool.quoteDecimals : pool.decimals;
+    const raw = parseUnits(amountStr, dec);
+    if (!raw || raw <= 0n) return { quote: null, error: null };
+    try {
+      return {
+        quote: quoteZapSingleSide(depositSide, raw, {
+          baseReserve: reserves.baseReserve,
+          quoteReserve: reserves.quoteReserve,
+          lpSupply: reserves.lpSupply,
+          lpFeeBps: pool.lpFeeBps,
+          protocolFeeBps: pool.protocolFeeBps,
+          creatorFeeBps: pool.creatorFeeBps,
+        }),
+        error: null,
+      };
+    } catch (err) {
+      return { quote: null, error: err instanceof Error ? err.message : 'Unable to quote zap' };
+    }
+  }, [
+    mode,
+    depositSide,
+    amountStr,
+    pool.quoteDecimals,
+    pool.decimals,
+    pool.lpFeeBps,
+    pool.protocolFeeBps,
+    pool.creatorFeeBps,
+    reserves,
+  ]);
+
   const insufficient = useMemo(() => {
     if (!wallet.publicKey) return false;
     if (mode === 'deposit' && depositQuote.quote) {
@@ -92,18 +128,35 @@ export function LiquidityPanel({
         depositQuote.quote.maxQuoteIn > availableQuote
       );
     }
+    if (mode === 'zap' && zapQuote.quote) {
+      const totalIn = zapQuote.quote.swapIn + (depositSide === 'quote' ? zapQuote.quote.depositQuote : zapQuote.quote.depositBase);
+      return depositSide === 'quote' ? totalIn > availableQuote : totalIn > baseBalance;
+    }
     if (mode === 'withdraw' && withdrawQuote.quote) {
       return withdrawQuote.quote.lpAmountIn > lpBalance;
     }
     return false;
-  }, [wallet.publicKey, mode, depositQuote.quote, withdrawQuote.quote, baseBalance, availableQuote, lpBalance]);
+  }, [
+    wallet.publicKey,
+    mode,
+    depositSide,
+    depositQuote.quote,
+    zapQuote.quote,
+    withdrawQuote.quote,
+    baseBalance,
+    availableQuote,
+    lpBalance,
+  ]);
 
   async function handleSubmit() {
     if (!wallet.publicKey || insufficient) return;
     setSubmitting(true);
     try {
       const poolPk = new PublicKey(pool.poolAddress);
-      const { pool: onChainPool } = await fetchAmmConfigAndPool(connection, poolPk);
+      const { config: onChainCfg, pool: onChainPool } = await fetchAmmConfigAndPool(
+        connection,
+        poolPk,
+      );
 
       if (mode === 'deposit' && depositQuote.quote) {
         const tx = buildDepositTx({
@@ -121,6 +174,51 @@ export function LiquidityPanel({
           tone: 'success',
           title: 'Liquidity added',
           detail: `Received ${formatUnits(depositQuote.quote.lpAmountOut, 9, 4)} LP tokens.`,
+          txSignature: sig,
+        });
+      } else if (mode === 'zap' && zapQuote.quote) {
+        const z = zapQuote.quote;
+        const bpsFactor = BigInt(10_000 + slippageBps);
+        const minFactor = BigInt(Math.max(1, 10_000 - slippageBps));
+        const swapIx =
+          depositSide === 'quote'
+            ? buildBuyIx({
+                user: wallet.publicKey,
+                pool: poolPk,
+                baseMint: onChainPool.baseMint,
+                quoteMint: onChainPool.quoteMint,
+                protocolFeeRecipient: onChainCfg.protocolFeeRecipient,
+                poolCreator: onChainPool.creator,
+                baseAmountOut: z.swapOut,
+                maxQuoteIn: (z.swapIn * bpsFactor) / 10_000n,
+              })
+            : buildSellIx({
+                user: wallet.publicKey,
+                pool: poolPk,
+                baseMint: onChainPool.baseMint,
+                quoteMint: onChainPool.quoteMint,
+                protocolFeeRecipient: onChainCfg.protocolFeeRecipient,
+                poolCreator: onChainPool.creator,
+                baseAmountIn: z.swapIn,
+                minQuoteOut: (z.swapOut * minFactor) / 10_000n,
+              });
+        const minLpOut = (z.expectedLpOut * minFactor) / 10_000n;
+        const depositIx = buildDepositIx({
+          user: wallet.publicKey,
+          pool: poolPk,
+          baseMint: onChainPool.baseMint,
+          quoteMint: onChainPool.quoteMint,
+          lpMint: onChainPool.lpMint,
+          lpAmountOut: minLpOut > 0n ? minLpOut : z.expectedLpOut,
+          maxBaseIn: (z.depositBase * bpsFactor) / 10_000n,
+          maxQuoteIn: (z.depositQuote * bpsFactor) / 10_000n,
+        });
+        const tx = new Transaction().add(swapIx, depositIx);
+        const sig = await sendAndConfirmWalletTx(connection, wallet, tx);
+        pushToast({
+          tone: 'success',
+          title: 'Single-sided Zap complete',
+          detail: `Zapped into ~${formatUnits(z.expectedLpOut, 9, 4)} LP tokens.`,
           txSignature: sig,
         });
       } else if (mode === 'withdraw' && withdrawQuote.quote) {
@@ -147,7 +245,7 @@ export function LiquidityPanel({
     } catch (err) {
       pushToast({
         tone: 'error',
-        title: `${mode === 'deposit' ? 'Deposit' : 'Withdraw'} failed`,
+        title: `${mode === 'deposit' ? 'Deposit' : mode === 'zap' ? 'Zap' : 'Withdraw'} failed`,
         detail: err instanceof Error ? err.message : 'Transaction failed',
       });
     } finally {
@@ -157,7 +255,7 @@ export function LiquidityPanel({
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 rounded-full border border-[var(--line)] bg-[var(--ink-2)] p-1">
+      <div className="grid grid-cols-3 rounded-full border border-[var(--line)] bg-[var(--ink-2)] p-1">
         <button
           type="button"
           onClick={() => {
@@ -175,6 +273,20 @@ export function LiquidityPanel({
         <button
           type="button"
           onClick={() => {
+            setMode('zap');
+            setAmountStr('');
+          }}
+          className={`rounded-full py-1.5 text-xs font-bold transition-colors ${
+            mode === 'zap'
+              ? 'bg-[var(--ink-4)] text-[var(--text-1)]'
+              : 'text-[var(--text-3)] hover:text-[var(--text-1)]'
+          }`}
+        >
+          Single Zap
+        </button>
+        <button
+          type="button"
+          onClick={() => {
             setMode('withdraw');
             setAmountStr('');
           }}
@@ -188,7 +300,7 @@ export function LiquidityPanel({
         </button>
       </div>
 
-      {mode === 'deposit' ? (
+      {mode === 'deposit' || mode === 'zap' ? (
         <>
           <div className="flex items-center justify-between text-xs text-[var(--text-3)]">
             <span>Input side</span>
@@ -237,30 +349,57 @@ export function LiquidityPanel({
             />
           </div>
 
-          <dl className="space-y-2 rounded-lg border border-[var(--line)] bg-[var(--ink-2)]/60 p-3 text-xs">
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-3)]">Required {pool.symbol}</dt>
-              <dd className="num text-[var(--text-1)]">
-                {depositQuote.quote
-                  ? formatUnits(depositQuote.quote.baseIn, pool.decimals, 4)
-                  : '–'}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-3)]">Required {pool.quoteSymbol}</dt>
-              <dd className="num text-[var(--text-1)]">
-                {depositQuote.quote
-                  ? formatUnits(depositQuote.quote.quoteIn, pool.quoteDecimals, 6)
-                  : '–'}
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt className="text-[var(--text-3)]">LP tokens minted</dt>
-              <dd className="num font-semibold text-[var(--brand)]">
-                {depositQuote.quote ? formatUnits(depositQuote.quote.lpAmountOut, 9, 4) : '–'}
-              </dd>
-            </div>
-          </dl>
+          {mode === 'deposit' ? (
+            <dl className="space-y-2 rounded-lg border border-[var(--line)] bg-[var(--ink-2)]/60 p-3 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-3)]">Required {pool.symbol}</dt>
+                <dd className="num text-[var(--text-1)]">
+                  {depositQuote.quote
+                    ? formatUnits(depositQuote.quote.baseIn, pool.decimals, 4)
+                    : '–'}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-3)]">Required {pool.quoteSymbol}</dt>
+                <dd className="num text-[var(--text-1)]">
+                  {depositQuote.quote
+                    ? formatUnits(depositQuote.quote.quoteIn, pool.quoteDecimals, 6)
+                    : '–'}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-3)]">LP tokens minted</dt>
+                <dd className="num font-semibold text-[var(--brand)]">
+                  {depositQuote.quote ? formatUnits(depositQuote.quote.lpAmountOut, 9, 4) : '–'}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <dl className="space-y-2 rounded-lg border border-[var(--line)] bg-[var(--ink-2)]/60 p-3 text-xs">
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-3)]">Auto-swap half</dt>
+                <dd className="num text-[var(--text-1)]">
+                  {zapQuote.quote
+                    ? `${formatUnits(
+                        zapQuote.quote.swapIn,
+                        depositSide === 'quote' ? pool.quoteDecimals : pool.decimals,
+                        4,
+                      )} ${depositSide === 'quote' ? pool.quoteSymbol : pool.symbol} → ${formatUnits(
+                        zapQuote.quote.swapOut,
+                        depositSide === 'quote' ? pool.decimals : pool.quoteDecimals,
+                        4,
+                      )} ${depositSide === 'quote' ? pool.symbol : pool.quoteSymbol}`
+                    : '–'}
+                </dd>
+              </div>
+              <div className="flex justify-between">
+                <dt className="text-[var(--text-3)]">Expected LP minted</dt>
+                <dd className="num font-semibold text-[var(--brand)]">
+                  {zapQuote.quote ? formatUnits(zapQuote.quote.expectedLpOut, 9, 4) : '–'}
+                </dd>
+              </div>
+            </dl>
+          )}
         </>
       ) : (
         <>
@@ -345,9 +484,9 @@ export function LiquidityPanel({
         </div>
       </div>
 
-      {(depositQuote.error || withdrawQuote.error) && (
+      {(depositQuote.error || zapQuote.error || withdrawQuote.error) && (
         <p className="rounded-lg border border-[var(--down)]/40 bg-[var(--down-wash)] px-3 py-2 text-xs text-[var(--down)]">
-          {depositQuote.error || withdrawQuote.error}
+          {depositQuote.error || zapQuote.error || withdrawQuote.error}
         </p>
       )}
       {insufficient && (
@@ -362,7 +501,11 @@ export function LiquidityPanel({
           !wallet.publicKey ||
           insufficient ||
           submitting ||
-          (mode === 'deposit' ? !depositQuote.quote : !withdrawQuote.quote)
+          (mode === 'deposit'
+            ? !depositQuote.quote
+            : mode === 'zap'
+              ? !zapQuote.quote
+              : !withdrawQuote.quote)
         }
         onClick={handleSubmit}
         className="w-full rounded-lg bg-[var(--brand)] py-3 text-sm font-bold text-[var(--on-brand)] transition-colors hover:bg-[var(--brand-hi)] disabled:cursor-not-allowed disabled:bg-[var(--ink-3)] disabled:text-[var(--text-3)]"
@@ -373,7 +516,9 @@ export function LiquidityPanel({
             ? 'Confirming…'
             : mode === 'deposit'
               ? 'Add liquidity'
-              : 'Remove liquidity'}
+              : mode === 'zap'
+                ? 'Zap & Add liquidity'
+                : 'Remove liquidity'}
       </button>
     </div>
   );

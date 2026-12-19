@@ -56,11 +56,16 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
   const [poolStr, setPoolStr] = useState('');
   const [amountStr, setAmountStr] = useState('');
   const [tier, setTier] = useState(0);
+  const [foreverAck, setForeverAck] = useState(false);
+  const [foreverTyped, setForeverTyped] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
   // Per-lock actions
   const [busyLock, setBusyLock] = useState<string | null>(null);
   const [extendTierMap, setExtendTierMap] = useState<Record<string, number>>({});
+  const [extendForeverMap, setExtendForeverMap] = useState<
+    Record<string, { ack: boolean; typed: string }>
+  >({});
 
   const loadData = useCallback(async () => {
     try {
@@ -120,7 +125,8 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
     }
 
     const rawAmount = parseUnits(amountStr, lpDecimals);
-    if (!rawAmount || rawAmount <= 0n || exceedsBalance) return;
+    const foreverConfirmed = tier !== 5 || (foreverAck && foreverTyped.trim() === 'FOREVER');
+    if (!rawAmount || rawAmount <= 0n || exceedsBalance || !foreverConfirmed) return;
 
     setSubmitting(true);
     try {
@@ -133,7 +139,7 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
         tier,
         amount: rawAmount,
         nonce: BigInt(Date.now()),
-        confirmedForever: tier === 5,
+        confirmedForever: tier === 5 && foreverConfirmed,
         maxFeeLamports:
           onChainCfg.feeLamports > 0n
             ? tier === 5
@@ -149,6 +155,8 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
         txSignature: sig,
       });
       setAmountStr('');
+      setForeverAck(false);
+      setForeverTyped('');
       setShowCreate(false);
       await loadData();
     } catch (err) {
@@ -165,6 +173,10 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
   async function handleExtend(lock: LockDto) {
     if (!wallet.publicKey) return;
     const newTier = extendTierMap[lock.address] ?? Math.min(5, lock.tier + 1);
+    const extConfirm = extendForeverMap[lock.address];
+    if (newTier === 5 && (!extConfirm?.ack || extConfirm.typed.trim() !== 'FOREVER')) {
+      return;
+    }
     setBusyLock(lock.address);
     try {
       const onChainCfg = await fetchOnChainLockConfig(connection);
@@ -357,7 +369,14 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
               </label>
               <select
                 value={tier}
-                onChange={(e) => setTier(Number(e.target.value))}
+                onChange={(e) => {
+                  const next = Number(e.target.value);
+                  setTier(next);
+                  if (next !== 5) {
+                    setForeverAck(false);
+                    setForeverTyped('');
+                  }
+                }}
                 className="h-8 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-2 text-xs text-[var(--text-1)]"
               >
                 {LOCK_TIERS.map((t) => (
@@ -369,10 +388,41 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
             </div>
           </div>
 
+          {tier === 5 && (
+            <div className="space-y-2 rounded border border-[var(--warn)]/40 bg-[var(--warn-wash)] p-3 text-xs">
+              <p className="font-semibold text-[var(--warn)]">
+                Irreversible Forever Lock (2x fee): LP tokens locked at Tier 5 can never be unlocked
+                or withdrawn.
+              </p>
+              <label className="flex items-center gap-2 text-[var(--text-1)] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={foreverAck}
+                  onChange={(e) => setForeverAck(e.target.checked)}
+                  className="accent-[var(--warn)]"
+                />
+                <span>I understand this lock is permanent and cannot be undone</span>
+              </label>
+              <input
+                type="text"
+                value={foreverTyped}
+                onChange={(e) => setForeverTyped(e.target.value)}
+                placeholder='Type "FOREVER" to confirm'
+                className="h-8 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-2.5 font-num text-xs text-[var(--text-1)]"
+              />
+            </div>
+          )}
+
           <div className="flex justify-end">
             <button
               type="button"
-              disabled={!wallet.connected || submitting || !parsedAmount || exceedsBalance}
+              disabled={
+                !wallet.connected ||
+                submitting ||
+                !parsedAmount ||
+                exceedsBalance ||
+                (tier === 5 && (!foreverAck || foreverTyped.trim() !== 'FOREVER'))
+              }
               onClick={handleCreateLock}
               className="h-8 rounded bg-[var(--brand)] px-4 text-xs font-bold text-[var(--on-brand)] disabled:opacity-40 cursor-pointer"
             >
@@ -469,44 +519,95 @@ export function LocksPage({ lastStreamTick }: { lastStreamTick: number }) {
                 </div>
 
                 {(canExtend || canUnlock) && (
-                  <div className="flex items-center gap-2 pt-1 border-t border-[var(--line)]">
-                    {canExtend && (
-                      <>
-                        <select
-                          value={nextTier}
-                          onChange={(e) =>
-                            setExtendTierMap((m) => ({
-                              ...m,
-                              [lock.address]: Number(e.target.value),
-                            }))
-                          }
-                          className="h-7 flex-1 rounded border border-[var(--line)] bg-[var(--ink-0)] px-2 text-xs text-[var(--text-1)]"
-                        >
-                          {LOCK_TIERS.filter((t) => t.tier > lock.tier).map((t) => (
-                            <option key={t.tier} value={t.tier}>
-                              Tier {t.tier} ({t.devnetLabel})
-                            </option>
-                          ))}
-                        </select>
+                  <div className="space-y-2 pt-1 border-t border-[var(--line)]">
+                    <div className="flex items-center gap-2">
+                      {canExtend && (
+                        <>
+                          <select
+                            value={nextTier}
+                            onChange={(e) => {
+                              const nt = Number(e.target.value);
+                              setExtendTierMap((m) => ({
+                                ...m,
+                                [lock.address]: nt,
+                              }));
+                              if (nt !== 5) {
+                                setExtendForeverMap((m) => {
+                                  const next = { ...m };
+                                  delete next[lock.address];
+                                  return next;
+                                });
+                              }
+                            }}
+                            className="h-7 flex-1 rounded border border-[var(--line)] bg-[var(--ink-0)] px-2 text-xs text-[var(--text-1)]"
+                          >
+                            {LOCK_TIERS.filter((t) => t.tier > lock.tier).map((t) => (
+                              <option key={t.tier} value={t.tier}>
+                                Tier {t.tier} ({t.devnetLabel})
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            disabled={
+                              busyLock === lock.address ||
+                              (nextTier === 5 &&
+                                (!extendForeverMap[lock.address]?.ack ||
+                                  extendForeverMap[lock.address]?.typed.trim() !== 'FOREVER'))
+                            }
+                            onClick={() => handleExtend(lock)}
+                            className="h-7 rounded border border-[var(--line-strong)] bg-[var(--ink-2)] px-2.5 text-xs font-semibold text-[var(--text-1)] hover:border-[var(--brand)] disabled:opacity-40 cursor-pointer"
+                          >
+                            Extend
+                          </button>
+                        </>
+                      )}
+                      {canUnlock && (
                         <button
                           type="button"
                           disabled={busyLock === lock.address}
-                          onClick={() => handleExtend(lock)}
-                          className="h-7 rounded border border-[var(--line-strong)] bg-[var(--ink-2)] px-2.5 text-xs font-semibold text-[var(--text-1)] hover:border-[var(--brand)] cursor-pointer"
+                          onClick={() => handleUnlock(lock)}
+                          className="h-7 rounded bg-[var(--brand)] px-3 text-xs font-bold text-[var(--on-brand)] cursor-pointer"
                         >
-                          Extend
+                          Unlock
                         </button>
-                      </>
-                    )}
-                    {canUnlock && (
-                      <button
-                        type="button"
-                        disabled={busyLock === lock.address}
-                        onClick={() => handleUnlock(lock)}
-                        className="h-7 rounded bg-[var(--brand)] px-3 text-xs font-bold text-[var(--on-brand)] cursor-pointer"
-                      >
-                        Unlock
-                      </button>
+                      )}
+                    </div>
+                    {canExtend && nextTier === 5 && (
+                      <div className="space-y-1.5 rounded border border-[var(--warn)]/40 bg-[var(--warn-wash)] p-2 text-[11px]">
+                        <label className="flex items-center gap-1.5 text-[var(--text-1)] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={Boolean(extendForeverMap[lock.address]?.ack)}
+                            onChange={(e) =>
+                              setExtendForeverMap((m) => ({
+                                ...m,
+                                [lock.address]: {
+                                  ack: e.target.checked,
+                                  typed: m[lock.address]?.typed ?? '',
+                                },
+                              }))
+                            }
+                            className="accent-[var(--warn)]"
+                          />
+                          <span>Permanent Tier 5 lock cannot be unlocked</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={extendForeverMap[lock.address]?.typed ?? ''}
+                          onChange={(e) =>
+                            setExtendForeverMap((m) => ({
+                              ...m,
+                              [lock.address]: {
+                                ack: Boolean(m[lock.address]?.ack),
+                                typed: e.target.value,
+                              },
+                            }))
+                          }
+                          placeholder='Type "FOREVER" to confirm'
+                          className="h-7 w-full rounded border border-[var(--line)] bg-[var(--ink-0)] px-2 font-num text-[11px] text-[var(--text-1)]"
+                        />
+                      </div>
                     )}
                   </div>
                 )}
