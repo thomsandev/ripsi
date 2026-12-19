@@ -1421,6 +1421,52 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
       const posAfter = decodeAcc(bandAccCoder, "Position", svm, pos);
       expect(posAfter.status).to.equal(1);
       expect(posAfter.reentries).to.equal(1);
+
+      // Keeper close before expiry must fail (PositionNotExpired)
+      const bandCloseKeys = [
+        { pubkey: keeper.publicKey, isSigner: true, isWritable: true },
+        { pubkey: owner.publicKey, isSigner: false, isWritable: true },
+        { pubkey: keeper.publicKey, isSigner: false, isWritable: true },
+        { pubkey: bandCfg, isSigner: false, isWritable: true },
+        { pubkey: pos, isSigner: false, isWritable: true },
+        { pubkey: auth, isSigner: false, isWritable: true },
+        { pubkey: baseEsc, isSigner: false, isWritable: true },
+        { pubkey: quoteEsc, isSigner: false, isWritable: true },
+        { pubkey: lpEsc, isSigner: false, isWritable: true },
+        { pubkey: ownerBase, isSigner: false, isWritable: true },
+        { pubkey: ownerQuote, isSigner: false, isWritable: true },
+        { pubkey: ownerLp, isSigner: false, isWritable: true },
+        { pubkey: ownerStats, isSigner: false, isWritable: true },
+        { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+        { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      ];
+      assertTxFail(
+        sendTx(
+          svm,
+          [new TransactionInstruction({ programId: BAND_PROGRAM_ID, keys: bandCloseKeys, data: bandIxCoder.encode("close", {}) })],
+          [keeper]
+        ),
+        "keeper_close_before_expiry"
+      );
+
+      // Warp past expires_at -> keeper close succeeds, returns LP tokens, drains auth, zeroes caps
+      const expiresAt = BigInt(posAfter.expires_at.toString());
+      warpClock(svm, expiresAt + 1n);
+      const ownerLpBeforeClose = tokenBalance(svm, ownerLp);
+      const keeperLamportsBefore = svm.getBalance(keeper.publicKey) ?? 0n;
+      assertTxOk(
+        sendTx(
+          svm,
+          [new TransactionInstruction({ programId: BAND_PROGRAM_ID, keys: bandCloseKeys, data: bandIxCoder.encode("close", {}) })],
+          [keeper]
+        ),
+        "keeper_close_post_expiry"
+      );
+      expect(tokenBalance(svm, ownerLp) > ownerLpBeforeClose).to.equal(true);
+      expect((svm.getBalance(keeper.publicKey) ?? 0n) > keeperLamportsBefore - 10_000n).to.equal(true);
+      expect(svm.getBalance(auth) ?? 0n).to.equal(0n);
+      expect(BigInt(decodeAcc(bandAccCoder, "BandConfig", svm, bandCfg).total_open_lamports.toString())).to.equal(0n);
+      expect(BigInt(decodeAcc(bandAccCoder, "OwnerStats", svm, ownerStats).open_lamports.toString())).to.equal(0n);
     });
   });
 
@@ -1852,6 +1898,91 @@ describe("Adversarial & Cryptoeconomic LiteSVM Suite (All 5 Programs)", () => {
       );
       expect(tokenBalance(svm, ownerBase) - ownerBaseBeforeCancel).to.equal(100_000_000n);
       expect(svm.getBalance(sellAuth) ?? 0n).to.equal(0n);
+      expect(BigInt(decodeAcc(dcaAccCoder, "DcaConfig", svm, dcaCfg).total_open_lamports.toString())).to.equal(0n);
+      expect(BigInt(decodeAcc(dcaAccCoder, "DcaOwnerStats", svm, ownerStats).open_lamports.toString())).to.equal(0n);
+
+      // Keeper post-expiry close_plan test
+      const expNonce = 3n;
+      const expPlan = pda([Buffer.from("dca"), owner.publicKey.toBuffer(), u64Le(expNonce)], DCA_PROGRAM_ID);
+      const expAuth = pda([Buffer.from("dca_auth"), expPlan.toBuffer()], DCA_PROGRAM_ID);
+      const expInEsc = pda([Buffer.from("dca_in"), expPlan.toBuffer()], DCA_PROGRAM_ID);
+      const expOutEsc = pda([Buffer.from("dca_out"), expPlan.toBuffer()], DCA_PROGRAM_ID);
+      const expNow = svm.getClock().unixTimestamp;
+      assertTxOk(
+        sendTx(
+          svm,
+          [
+            new TransactionInstruction({
+              programId: DCA_PROGRAM_ID,
+              keys: [
+                { pubkey: owner.publicKey, isSigner: true, isWritable: true },
+                { pubkey: dcaCfg, isSigner: false, isWritable: true },
+                { pubkey: pool, isSigner: false, isWritable: false },
+                { pubkey: quoteMint, isSigner: false, isWritable: false },
+                { pubkey: baseMint, isSigner: false, isWritable: false },
+                { pubkey: expPlan, isSigner: false, isWritable: true },
+                { pubkey: expAuth, isSigner: false, isWritable: true },
+                { pubkey: expInEsc, isSigner: false, isWritable: true },
+                { pubkey: expOutEsc, isSigner: false, isWritable: true },
+                { pubkey: ownerQuote, isSigner: false, isWritable: true },
+                { pubkey: ownerStats, isSigner: false, isWritable: true },
+                { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+                { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+              ],
+              data: dcaIxCoder.encode("create_plan", {
+                nonce: new BN(expNonce.toString()),
+                side: 0,
+                total_in: new BN("200000000"),
+                fills_total: 2,
+                interval_secs: new BN(60),
+                start_at: new BN(expNow.toString()),
+                max_cost_bps: 300,
+                limit_num: new BN(0),
+                limit_den: new BN(0),
+              }),
+            }),
+          ],
+          [owner]
+        ),
+        "create_expiring_dca_plan"
+      );
+
+      const expCloseKeys = [
+        { pubkey: keeper.publicKey, isSigner: true, isWritable: true },
+        { pubkey: owner.publicKey, isSigner: false, isWritable: true },
+        { pubkey: dcaCfg, isSigner: false, isWritable: true },
+        { pubkey: expPlan, isSigner: false, isWritable: true },
+        { pubkey: expAuth, isSigner: false, isWritable: true },
+        { pubkey: expInEsc, isSigner: false, isWritable: true },
+        { pubkey: expOutEsc, isSigner: false, isWritable: true },
+        { pubkey: ownerQuote, isSigner: false, isWritable: true },
+        { pubkey: ownerBase, isSigner: false, isWritable: true },
+        { pubkey: ownerStats, isSigner: false, isWritable: true },
+        { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
+        { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      ];
+      assertTxFail(
+        sendTx(
+          svm,
+          [new TransactionInstruction({ programId: DCA_PROGRAM_ID, keys: expCloseKeys, data: dcaIxCoder.encode("close_plan", {}) })],
+          [keeper]
+        ),
+        "dca_keeper_close_before_expiry"
+      );
+
+      const expPlanAcc = decodeAcc(dcaAccCoder, "DcaPlan", svm, expPlan);
+      warpClock(svm, BigInt(expPlanAcc.expires_at.toString()) + 1n);
+      const ownerQuoteBeforeExpClose = tokenBalance(svm, ownerQuote);
+      assertTxOk(
+        sendTx(
+          svm,
+          [new TransactionInstruction({ programId: DCA_PROGRAM_ID, keys: expCloseKeys, data: dcaIxCoder.encode("close_plan", {}) })],
+          [keeper]
+        ),
+        "dca_keeper_close_post_expiry"
+      );
+      expect(tokenBalance(svm, ownerQuote) - ownerQuoteBeforeExpClose).to.equal(200_000_000n);
+      expect(svm.getBalance(expAuth) ?? 0n).to.equal(0n);
       expect(BigInt(decodeAcc(dcaAccCoder, "DcaConfig", svm, dcaCfg).total_open_lamports.toString())).to.equal(0n);
       expect(BigInt(decodeAcc(dcaAccCoder, "DcaOwnerStats", svm, ownerStats).open_lamports.toString())).to.equal(0n);
     });
