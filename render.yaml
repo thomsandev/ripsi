@@ -1,0 +1,15 @@
+# Free test deployment of the API. Free instances sleep after 15 min idle
+# (~1 min cold start) and lose the SQLite file on restart; the indexer rebuilds from chain.
+services:
+  - type: web
+    name: ripsi-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.api
+    dockerContext: .
+    healthCheckPath: /v1/health
+    envVars:
+      - key: SOLANA_RPC_URL
+        value: https://api.devnet.solana.com
+      - key: DB_PATH
+        value: /app/data/ripsi.db

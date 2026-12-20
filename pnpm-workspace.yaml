@@ -2,3 +2,11 @@ packages:
   - "apps/*"
   - "services/*"
   - "packages/*"
+
+# esbuild needs its postinstall (used by tsup/vite); the native addons fall back to pure JS.
+onlyBuiltDependencies:
+  - esbuild
+ignoredBuiltDependencies:
+  - bigint-buffer
+  - bufferutil
+  - utf-8-validate
