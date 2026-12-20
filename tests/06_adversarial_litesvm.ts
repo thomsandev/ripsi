@@ -21,7 +21,7 @@ import {
 import { expect } from "chai";
 import fs from "fs";
 import path from "path";
-import { Clock, FailedTransactionMetadata, LiteSVM } from "litesvm";
+import { Clock, FailedTransactionMetadata, LiteSVM } from "./litesvm-compat";
 
 const AMM_PROGRAM_ID = new PublicKey("Ckh8C5uJmWSKBBVz2Udpku2g1zfwzV9BFen9brEKuxTP");
 const LOCK_PROGRAM_ID = new PublicKey("EZusC8hSyH6Hvf7jaLVpHsN6hnwHm4xpZzDuCds7ZrXt");

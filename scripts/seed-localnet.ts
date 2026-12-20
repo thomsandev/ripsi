@@ -55,7 +55,7 @@ async function main() {
   const ammProgram = new Program(juiceAmmIdl as anchor.Idl, provider);
   const lockProgram = new Program(juiceLockIdl as anchor.Idl, provider);
 
-  console.log(`Seeding localnet at ${RPC_URL} with payer ${payer.publicKey.toBase58()}`);
+  console.log(`Seeding at ${RPC_URL} with payer ${payer.publicKey.toBase58()}`);
 
   const [globalConfig] = PublicKey.findProgramAddressSync(
     [Buffer.from("global_config")],
@@ -114,7 +114,7 @@ async function main() {
     SystemProgram.transfer({
       fromPubkey: payer.publicKey,
       toPubkey: userQuoteAta,
-      lamports: 120 * LAMPORTS_PER_SOL,
+      lamports: Math.round(Number(process.env.WRAP_SOL ?? "120") * LAMPORTS_PER_SOL),
     }),
     createSyncNativeInstruction(userQuoteAta)
   );
@@ -127,10 +127,12 @@ async function main() {
     protocolFeeRecipient
   );
 
+  // SEED_SCALE shrinks quote liquidity for devnet (e.g. 0.01 => 0.5/0.25/0.12 SOL pools).
+  const scale = Number(process.env.SEED_SCALE ?? "1");
   const specs = [
-    { label: "JUICE/SOL", baseTokens: 1_000_000n, quoteSol: 50n, buys: [2_000n, 3_500n], sells: [1_000n] },
-    { label: "PUMP/SOL", baseTokens: 5_000_000n, quoteSol: 25n, buys: [15_000n, 25_000n], sells: [8_000n] },
-    { label: "PEPE/SOL", baseTokens: 10_000_000n, quoteSol: 12n, buys: [40_000n], sells: [15_000n] },
+    { label: "RIPSI/SOL", baseTokens: 1_000_000n, quoteSol: 50, buys: [2_000n, 3_500n], sells: [1_000n] },
+    { label: "PUMP/SOL", baseTokens: 5_000_000n, quoteSol: 25, buys: [15_000n, 25_000n], sells: [8_000n] },
+    { label: "PEPE/SOL", baseTokens: 10_000_000n, quoteSol: 12, buys: [40_000n], sells: [15_000n] },
   ];
 
   const decimals = 6;
@@ -146,7 +148,7 @@ async function main() {
       payer.publicKey
     );
     const initialBase = spec.baseTokens * baseScale;
-    const initialQuote = spec.quoteSol * BigInt(LAMPORTS_PER_SOL);
+    const initialQuote = BigInt(Math.round(spec.quoteSol * scale * LAMPORTS_PER_SOL));
 
     await mintTo(
       connection,
@@ -202,7 +204,7 @@ async function main() {
     for (const buyAmt of spec.buys) {
       const outUnits = buyAmt * baseScale;
       await ammProgram.methods
-        .buy(new BN(outUnits.toString()), new BN((20 * LAMPORTS_PER_SOL).toString()))
+        .buy(new BN(outUnits.toString()), new BN(Math.round(20 * scale * LAMPORTS_PER_SOL).toString()))
         .accountsStrict({
           user: payer.publicKey,
           globalConfig,
@@ -237,7 +239,7 @@ async function main() {
         .rpc();
     }
 
-    // Lock 25% of LP tokens on the first pool (JUICE/SOL)
+    // Lock 25% of LP tokens on the first pool (RIPSI/SOL)
     if (i === 0) {
       const lpBal = await connection.getTokenAccountBalance(userLpAta);
       const lockAmt = BigInt(lpBal.value.amount) / 4n;
@@ -251,7 +253,7 @@ async function main() {
         lockProgram.programId
       );
       await lockProgram.methods
-        .lock(1, new BN(lockAmt.toString()), new BN(nonce.toString()), new BN(5_000_000))
+        .lock(1, new BN(lockAmt.toString()), new BN(nonce.toString()), new BN(20_000_000), false)
         .accountsStrict({
           owner: payer.publicKey,
           lockConfig,
@@ -265,11 +267,11 @@ async function main() {
           systemProgram: SystemProgram.programId,
         })
         .rpc();
-      console.log(`Locked ${lockAmt.toString()} LP tokens on JUICE/SOL: ${lockRecord.toBase58()}`);
+      console.log(`Locked ${lockAmt.toString()} LP tokens on RIPSI/SOL: ${lockRecord.toBase58()}`);
     }
   }
 
-  console.log("Localnet seeding complete!");
+  console.log("Seeding complete!");
 }
 
 main().catch((err) => {

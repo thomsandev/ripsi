@@ -10,15 +10,23 @@
 | `juice_dca` | `8P3uvBSZssRzUzwpZzKiPkSgVT5iZRaFZeb1mHhQmm3c` | Scheduled / limit-bounded DCA |
 
 ## 2. Devnet Deployment
-1. Fund `~/.config/solana/id.json` (`HbWB3JyfKR9HJmQjJdkKUSdWLh6pqKcKEvW1kJWcTh5T`) with `~15 SOL` on Devnet (`~12.17 SOL` exact ProgramData rent + buffer overhead).
-2. Deploy all 5 programs:
+Devnet no longer accepts sBPF v0 binaries (`anchor build` default), and solana-cli 1.18 can't parse sBPF v3.
+Build with the Agave toolchain for v3 and deploy with the bundled loader script:
+1. Build each program: `cargo-build-sbf --manifest-path programs/<name>/Cargo.toml --arch v3 --sbf-out-dir target/deploy`
+2. Deploy (resumable, throttled for the public RPC; set `BUFFER=<addr>` to resume an upload, `RPC=` for a private RPC):
    ```bash
-   anchor deploy --provider.cluster devnet
+   pnpm exec tsx scripts/deploy-sbf.mts target/deploy/<name>-keypair.json target/deploy/<name>.so send
    ```
-3. Initialize configs & seed Devnet test pools:
+3. Immediately initialize admin configs (configs are claimable by the first caller):
    ```bash
-   SOLANA_RPC_URL=https://api.devnet.solana.com pnpm exec tsx scripts/seed-localnet.ts
+   pnpm exec tsx scripts/init-configs.mts          # all deployed programs; ONLY=juice_amm,... to filter
    ```
+4. Seed small test pools:
+   ```bash
+   SOLANA_RPC_URL=https://api.devnet.solana.com WRAP_SOL=1.2 SEED_SCALE=0.01 pnpm exec tsx scripts/seed-localnet.ts
+   ```
+
+Test hosting (free tier): web on Vercel (`vercel.json`, env `VITE_API_URL`), API on Render (`render.yaml`).
 
 ## 3. Production Hosting
 - **Frontend (`@ripsi/web`)**:
