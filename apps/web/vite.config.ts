@@ -23,5 +23,19 @@ export default defineConfig({
   build: {
     target: 'es2022',
     sourcemap: false,
+    rollupOptions: {
+      output: {
+        // Split heavy, rarely-changing vendor code so it caches across deploys.
+        manualChunks: {
+          react: ['react', 'react-dom', 'react-router-dom'],
+          solana: ['@solana/web3.js', '@solana/spl-token'],
+          wallet: [
+            '@solana/wallet-adapter-base',
+            '@solana/wallet-adapter-react',
+            '@solana/wallet-adapter-react-ui',
+          ],
+        },
+      },
+    },
   },
 });

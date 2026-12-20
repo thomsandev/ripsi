@@ -12,7 +12,7 @@ services:
       SOLANA_RPC_URL: "${SOLANA_RPC_URL:-https://api.devnet.solana.com}"
       DB_PATH: "/app/data/ripsi.db"
       POLL_INTERVAL_MS: "${POLL_INTERVAL_MS:-4000}"
-      SOL_USD: "${SOL_USD:-150}"
+      SOL_USD: "${SOL_USD:-}"  # empty = live price feed; set to pin a fixed price
     volumes:
       - api_data:/app/data
 

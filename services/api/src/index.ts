@@ -13,6 +13,7 @@ export {
 } from './rpc.js';
 export { buildServer, type BuildServerOptions, type ServerBundle } from './server.js';
 export * from './queries.js';
+export { fetchSolUsd, startSolUsdPoller } from './price.js';
 
 async function main(): Promise<void> {
   const port = Number(process.env.PORT ?? '8787') || 8787;
@@ -20,7 +21,9 @@ async function main(): Promise<void> {
   const rpcUrl = process.env.SOLANA_RPC_URL ?? 'https://api.devnet.solana.com';
   const dbPath = process.env.DB_PATH ?? './data/juice.db';
   const pollIntervalMs = Number(process.env.POLL_INTERVAL_MS ?? '4000') || 4_000;
+  // SOL_USD pins a fixed price (e.g. for local testing); otherwise the API polls a live feed.
   const solUsd = process.env.SOL_USD ? Number(process.env.SOL_USD) : undefined;
+  const enablePriceFeed = process.env.PRICE_FEED !== '0';
 
   const { app } = await buildServer({
     dbPath,
@@ -28,6 +31,7 @@ async function main(): Promise<void> {
     pollIntervalMs,
     solUsd,
     enablePoller: true,
+    enablePriceFeed,
     logger: true,
   });
 

@@ -1,18 +1,24 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { SolanaWalletProvider } from './context/WalletContext';
 import { ToastProvider } from './context/ToastContext';
 import { Header } from './components/Header';
 import { subscribeStream } from './lib/api';
 import { PoolExplorerPage } from './pages/PoolExplorerPage';
-import { PoolDetailPage } from './pages/PoolDetailPage';
-import { CreatePoolPage } from './pages/CreatePoolPage';
-import { LocksPage } from './pages/LocksPage';
-import { StakingPage } from './pages/StakingPage';
-import { SimulatorPage } from './pages/SimulatorPage';
-import { BoostsPage } from './pages/BoostsPage';
-import { WalletHistoryPage } from './pages/WalletHistoryPage';
-import { DocsPage } from './pages/DocsPage';
+
+// Landing page stays in the main bundle; everything else loads on first visit.
+const PoolDetailPage = lazy(() => import('./pages/PoolDetailPage').then((m) => ({ default: m.PoolDetailPage })));
+const CreatePoolPage = lazy(() => import('./pages/CreatePoolPage').then((m) => ({ default: m.CreatePoolPage })));
+const LocksPage = lazy(() => import('./pages/LocksPage').then((m) => ({ default: m.LocksPage })));
+const StakingPage = lazy(() => import('./pages/StakingPage').then((m) => ({ default: m.StakingPage })));
+const SimulatorPage = lazy(() => import('./pages/SimulatorPage').then((m) => ({ default: m.SimulatorPage })));
+const BoostsPage = lazy(() => import('./pages/BoostsPage').then((m) => ({ default: m.BoostsPage })));
+const WalletHistoryPage = lazy(() => import('./pages/WalletHistoryPage').then((m) => ({ default: m.WalletHistoryPage })));
+const DocsPage = lazy(() => import('./pages/DocsPage').then((m) => ({ default: m.DocsPage })));
+
+function PageFallback() {
+  return <div className="p-8 text-center text-sm text-[var(--text-2)]">Loading…</div>;
+}
 
 function AppShell() {
   const [streamLive, setStreamLive] = useState(false);
@@ -33,6 +39,7 @@ function AppShell() {
     <div className="min-h-dvh flex flex-col bg-[var(--ink-0)] text-[var(--text-1)]">
       <Header streamLive={streamLive} />
       <main className="flex-1">
+        <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/" element={<PoolExplorerPage lastStreamTick={lastStreamTick} />} />
           <Route path="/pool/:id" element={<PoolDetailPage lastStreamTick={lastStreamTick} />} />
@@ -46,6 +53,7 @@ function AppShell() {
           <Route path="/simulator/:id" element={<SimulatorPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </Suspense>
       </main>
     </div>
   );

@@ -13,7 +13,6 @@ import {
 import { getIndexerJson, getIndexerState, setIndexerJson, setIndexerState } from './db.js';
 import { StreamEventBus } from './events.js';
 import {
-  DEFAULT_SOL_USD,
   NATIVE_MINT_STR,
   TIMEFRAME_SECONDS,
   VALID_TIMEFRAMES,
@@ -133,7 +132,7 @@ export class Indexer {
   private readonly rpc: RpcClient;
   private readonly bus: StreamEventBus;
   private readonly pollIntervalMs: number;
-  private readonly solUsd: number;
+  private readonly solUsd: number | undefined;
   private readonly onError: (err: unknown, context: string) => void;
   private readonly mintDecimalsCache = new Map<string, number>([[NATIVE_MINT_STR, 9]]);
   private timer: NodeJS.Timeout | null = null;
@@ -145,7 +144,7 @@ export class Indexer {
     this.rpc = options.rpcClient;
     this.bus = options.eventBus;
     this.pollIntervalMs = options.pollIntervalMs ?? 4_000;
-    this.solUsd = options.solUsd ?? DEFAULT_SOL_USD;
+    this.solUsd = options.solUsd;
     this.onError =
       options.onError ??
       ((err, ctx) => {

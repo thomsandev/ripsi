@@ -16,8 +16,8 @@ import type {
 import { getIndexerState, initSchema, openDatabase } from './db.js';
 import { StreamEventBus } from './events.js';
 import { Indexer } from './indexer.js';
+import { startSolUsdPoller } from './price.js';
 import {
-  DEFAULT_SOL_USD,
   type PoolsQueryParams,
   getBandConfig,
   getLockConfig,
@@ -28,6 +28,7 @@ import {
   queryBandPositions,
   queryBandVolatility,
   queryBoostPositions,
+  resolveSolUsd,
   queryBoosts,
   queryDcaPlans,
   queryDcaPool,
@@ -53,6 +54,8 @@ export interface BuildServerOptions {
   rpcUrl?: string;
   cluster?: string;
   enablePoller?: boolean;
+  /** Fetch live SOL/USD periodically (ignored when `solUsd` is set). */
+  enablePriceFeed?: boolean;
   pollIntervalMs?: number;
   solUsd?: number;
   logger?: boolean;
@@ -82,7 +85,9 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
   const rpcUrl = options.rpcUrl ?? process.env.SOLANA_RPC_URL ?? 'https://api.devnet.solana.com';
   const cluster = options.cluster ?? inferCluster(rpcUrl);
   const rpcClient = options.rpcClient ?? createConnectionRpcClient(rpcUrl);
-  const solUsd = options.solUsd ?? DEFAULT_SOL_USD;
+  // Explicit override (tests / SOL_USD env) wins; otherwise use the live price stored by the price poller.
+  const solUsdOverride = options.solUsd;
+  const currentSolUsd = () => resolveSolUsd(db, solUsdOverride);
   const pollIntervalMs = options.pollIntervalMs ?? 4_000;
 
   const eventBus = new StreamEventBus();
@@ -91,7 +96,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
     rpcClient,
     eventBus,
     pollIntervalMs,
-    solUsd,
+    solUsd: solUsdOverride,
   });
 
   const app = Fastify({
@@ -106,8 +111,11 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
     keepalive: NodeJS.Timeout;
   }>();
 
+  let stopPriceFeed: (() => void) | null = null;
+
   app.addHook('onClose', async () => {
     indexer.stop();
+    stopPriceFeed?.();
     for (const client of sseClients) {
       clearInterval(client.keepalive);
       client.unsub();
@@ -144,7 +152,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
   });
 
   app.get('/v1/stats', async () => {
-    return getStatsDto(db, solUsd);
+    return getStatsDto(db, currentSolUsd());
   });
 
   // -------------------------------------------------------------------------
@@ -152,11 +160,11 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
   // -------------------------------------------------------------------------
 
   app.get<{ Querystring: PoolsQueryParams }>('/v1/pools', async (req) => {
-    return queryPools(db, req.query, solUsd);
+    return queryPools(db, req.query, currentSolUsd());
   });
 
   app.get<{ Params: { id: string } }>('/v1/pools/:id', async (req, reply) => {
-    const pool = getPoolDto(db, req.params.id, solUsd);
+    const pool = getPoolDto(db, req.params.id, currentSolUsd());
     if (!pool) {
       return reply.code(404).send({ error: 'Pool not found' });
     }
@@ -181,7 +189,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
     Params: { id: string };
     Querystring: { range?: string };
   }>('/v1/pools/:id/series', async (req) => {
-    return queryPoolSeries(db, req.params.id, req.query.range, solUsd);
+    return queryPoolSeries(db, req.params.id, req.query.range, currentSolUsd());
   });
 
   // -------------------------------------------------------------------------
@@ -204,7 +212,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
         locks: queryLocks(
           db,
           { limit: Number(req.query.limit) || 50, status: req.query.status },
-          solUsd,
+          currentSolUsd(),
         ),
       };
     },
@@ -218,7 +226,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
         locks: queryLocks(
           db,
           { limit: Number(req.query.limit) || 20, status: req.query.status },
-          solUsd,
+          currentSolUsd(),
         ),
       };
     },
@@ -237,19 +245,19 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
           status: req.query.status,
           limit: Number(req.query.limit) || 100,
         },
-        solUsd,
+        currentSolUsd(),
       ),
     };
   });
 
   app.get<{ Params: { pool: string } }>('/v1/locks/pool/:pool', async (req) => {
-    return queryPoolLocks(db, req.params.pool, solUsd);
+    return queryPoolLocks(db, req.params.pool, currentSolUsd());
   });
 
   app.get<{ Params: { id: string } }>(
     '/v1/locks/lock/:id',
     async (req, reply): Promise<LockDetailResponseDto | ReturnType<typeof reply.send>> => {
-      const lock = queryLockById(db, req.params.id, solUsd);
+      const lock = queryLockById(db, req.params.id, currentSolUsd());
       if (!lock) {
         return reply.code(404).send({ error: 'Lock not found' });
       }
@@ -269,8 +277,8 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
   // Staking
   // -------------------------------------------------------------------------
 
-  app.get('/v1/staking/pools', async () => queryStakePools(db, solUsd));
-  app.get('/v1/stake/pools', async () => queryStakePools(db, solUsd));
+  app.get('/v1/staking/pools', async () => queryStakePools(db, currentSolUsd()));
+  app.get('/v1/stake/pools', async () => queryStakePools(db, currentSolUsd()));
 
   app.get<{ Querystring: { owner?: string } }>(
     '/v1/staking/positions',
@@ -364,7 +372,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
   });
 
   app.get('/v1/boosts', async () => {
-    return { enabled: true, boosts: queryBoosts(db, solUsd) };
+    return { enabled: true, boosts: queryBoosts(db, currentSolUsd()) };
   });
 
   app.get('/v1/boosts/positions', async (req) => {
@@ -384,7 +392,7 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
   });
 
   app.get('/v1/lp/pools', async () => {
-    return { pools: queryLpOpenPools(db, solUsd) };
+    return { pools: queryLpOpenPools(db, currentSolUsd()) };
   });
 
   app.get('/v1/wallets/:wallet/history', async (req) => {
@@ -452,6 +460,13 @@ export async function buildServer(options: BuildServerOptions = {}): Promise<Ser
 
   if (options.enablePoller) {
     indexer.start();
+  }
+
+  if (options.enablePriceFeed && solUsdOverride === undefined) {
+    stopPriceFeed = startSolUsdPoller({
+      db,
+      onError: (msg) => app.log.warn(`[price] ${msg}`),
+    });
   }
 
   return { app, db, indexer, eventBus };
