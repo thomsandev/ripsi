@@ -48,7 +48,7 @@ function AppShell() {
           <Route path="/staking" element={<StakingPage lastStreamTick={lastStreamTick} />} />
           <Route path="/boosts" element={<BoostsPage lastStreamTick={lastStreamTick} />} />
           <Route path="/history" element={<WalletHistoryPage lastStreamTick={lastStreamTick} />} />
-          <Route path="/docs" element={<DocsPage />} />
+          <Route path="/docs/*" element={<DocsPage />} />
           <Route path="/simulator" element={<SimulatorPage />} />
           <Route path="/simulator/:id" element={<SimulatorPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
