@@ -13,6 +13,8 @@
 
 The admin cannot be changed. `keeper_fee_lamports` and `protocol_fee_bps` can change only while `total_open_lamports` is zero.
 
+`protocol_fee_bps` is stored but never charged in the current build.
+
 ## `create_plan` rules
 
 * `side` 0 buys base with quote. `side` 1 sells base for quote.

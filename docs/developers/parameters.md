@@ -19,6 +19,8 @@ This page lists the config values on devnet and the limits compiled into the pro
 | `juice_dca` | `min_fill_lamports`, `max_fill_lamports` | 10,000,000, 50,000,000,000 |
 | `juice_dca` | `max_plan_lamports`, `max_owner_lamports`, `max_total_lamports` | 100,000,000,000, 200,000,000,000, 1,000,000,000,000 |
 
+Band and DCA store `protocol_fee_bps` but do not charge it. Their swaps pay the normal AMM fees.
+
 The lock tier durations on devnet are the default build values: 420, 1,800, 5,400, 10,800 and 21,900 seconds.
 
 ## Limits compiled into the programs

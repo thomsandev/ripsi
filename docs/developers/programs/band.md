@@ -23,6 +23,8 @@
 
 The admin cannot be changed. The fee arguments can change only while `total_open_lamports` is zero.
 
+`protocol_fee_bps` is stored but never charged. Its only effect is to raise the minimum allowed `max_cost_bps`.
+
 ## `create_position` arguments and bounds
 
 | Argument | Bound |
