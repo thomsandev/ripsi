@@ -4,9 +4,9 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 5175",
     "build": "NODE_OPTIONS=--max-old-space-size=1024 vite build",
-    "preview": "vite preview",
+    "preview": "vite preview --port 5175",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

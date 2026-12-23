@@ -26,7 +26,7 @@ import {
 import juiceAmmIdl from "../target/idl/juice_amm.json" with { type: "json" };
 import juiceLockIdl from "../target/idl/juice_lock.json" with { type: "json" };
 
-const RPC_URL = process.env.SOLANA_RPC_URL ?? "http://127.0.0.1:8899";
+const RPC_URL = process.env.SOLANA_RPC_URL ?? process.env.RPC ?? "http://127.0.0.1:8899";
 const WALLET_PATH =
   process.env.WALLET_PATH ?? path.join(os.homedir(), ".config/solana/id.json");
 
@@ -89,18 +89,25 @@ async function main() {
   }
 
   // 2. Initialize LockConfig if needed
+  let lockTreasury = payer.publicKey;
   const existingLockCfg = await connection.getAccountInfo(lockConfig);
   if (!existingLockCfg) {
     await lockProgram.methods
       .initializeConfig(new BN(1_000_000))
       .accountsStrict({
         admin: payer.publicKey,
-        treasury: payer.publicKey,
+        treasury: lockTreasury,
         lockConfig,
         systemProgram: SystemProgram.programId,
       })
       .rpc();
     console.log("Initialized juice_lock LockConfig:", lockConfig.toBase58());
+  } else {
+    const decoded = lockProgram.coder.accounts.decode("lockConfig", existingLockCfg.data) as {
+      treasury: PublicKey;
+    };
+    lockTreasury = decoded.treasury;
+    console.log("Existing juice_lock LockConfig:", lockConfig.toBase58());
   }
 
   // 3. Wrap 120 SOL into WSOL for pool creation & swaps
@@ -257,7 +264,7 @@ async function main() {
         .accountsStrict({
           owner: payer.publicKey,
           lockConfig,
-          treasury: payer.publicKey,
+          treasury: lockTreasury,
           pool,
           lpMint,
           ownerToken: userLpAta,
